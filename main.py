@@ -12,6 +12,9 @@
     python main.py --q2 validate                     # Question 2: DP^cap against C (equivalence with the duals of C)
     python main.py --q2 steps                        # Question 2: cap -> + budget balance -> + individual rationality
     python main.py --q2 indifference                 # Question 2: indifferent member-hours at the prices of C
+    python main.py --q2 sensitivity                  # Question 2: the three steps along the cap factor f
+    python main.py --q2 discount                     # Question 2: the three steps along the tariff discount beta
+    python main.py --q2 infeasibility                # Question 2: try to prove that one price cannot meet BB and IR
 
 No model is provided: build your Assignment 1 model class on the ``InputData`` of each member, then the community
 models of the assignment (R, I, C, DP, ...) on top of it, one function per experiment, writing to ``results/``.
@@ -33,7 +36,8 @@ def main() -> None:
     ap.add_argument("--members", action="store_true", help="print the Assignment 1 summary of every member")
     ap.add_argument("--demo", action="store_true", help="run the scenario-generation demonstration")
     ap.add_argument("--q1", choices=["validate", "base", "sweep", "settlement"], help="Question 1 experiment to run")
-    ap.add_argument("--q2", choices=["validate", "steps", "indifference", "sensitivity"], help="Question 2 experiment to run")
+    ap.add_argument("--q2", choices=["validate", "steps", "indifference", "sensitivity", "discount", "infeasibility"],
+                    help="Question 2 experiment to run")
     args = ap.parse_args()
 
     com = load_community(args.community, day=args.day)
@@ -70,6 +74,12 @@ def main() -> None:
         elif args.q2 == "sensitivity":
             table = q2.sensitivity(com, RESULTS_DIR / args.community)
             q2.plot_sensitivity(table, RESULTS_DIR / args.community)
+        elif args.q2 == "discount":
+            table = q2.sensitivity(com, RESULTS_DIR / args.community, values=q2.DISCOUNTS, dimension="discount",
+                                   time_limit=300)
+            q2.plot_sensitivity(table, RESULTS_DIR / args.community, key="beta")
+        elif args.q2 == "infeasibility":
+            q2.infeasibility(com, RESULTS_DIR / args.community)
         else:
             q2.indifference(com, RESULTS_DIR / args.community)
 

@@ -29,6 +29,7 @@ $p_t$ & Day-ahead energy price & DKK/kWh \\
 $\tau^{\mathrm{imp}}$, $\tau^{\mathrm{exp}}$ & Full grid tariffs on import and export & DKK/kWh \\
 $p^{\mathrm{imp}}_t$, $p^{\mathrm{exp}}_t$ & Effective prices without contract, $p_t\pm\tau^{\mathrm{imp}/\mathrm{exp}}$ & DKK/kWh \\
 $\tilde{p}^{\mathrm{imp}}_t$, $\tilde{p}^{\mathrm{exp}}_t$ & Discounted prices under a contract, \eqref{eq:ptilde} & DKK/kWh \\
+$m_t$ & Meter price in the direction of the flow ($\tilde{p}^{\mathrm{imp}}_t$ when importing, $\tilde{p}^{\mathrm{exp}}_t$ when exporting) & DKK/kWh \\
 $\beta^{\mathrm{DSO}}$ & Tariff discount of the contract, in $[0,1]$ & -- \\
 $\alpha^{\mathrm{DSO}}$ & Penalty per kWh imported above the cap & DKK/kWh \\
 $\overline{P}^{\mathrm{DSO}}_t$ & Hourly cap on the import at the connection point & kW \\
@@ -64,6 +65,7 @@ $P^{\mathrm{exc}}_t$ & Import of the community above the cap & kWh/h \\
 $x_t$ & Internal price posted by the manager ($\mathcal{DP}$) & DKK/kWh \\
 $\underline{x}_t$, $\overline{x}_t$ & Bounds of the posted price & DKK/kWh \\
 $s_i$ & Violation of the individual rationality of member $i$ (soft variant) & DKK \\
+$z$ & Smallest gain of any member against its benchmark (fairness stage) & DKK \\
 $u_t$, $z_t$ & Binaries excluding simultaneous import/export and a penalty below the cap & -- \\
 $M^{\mathrm{P}}$, $M^{\mathrm{D}}$ & Big-M constants of the primal and dual side of a complementarity pair (Appendix~A) & kWh, DKK/kWh \\
 \midrule

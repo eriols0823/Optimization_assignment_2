@@ -63,10 +63,16 @@ python main.py --q1 base           # Q1: base-case comparison of R, I and C
 python main.py --q1 sweep          # Q1: sensitivity to the discount and the cap (620 points)
 python main.py --q1 settlement     # Q1: dual settlement of C, individual rationality, manager's budget
 python main.py --q2 validate       # Q2: DP^cap against C (MILP vs. the duals of C)
-python main.py --q2 steps          # Q2: cap -> + budget balance -> + individual rationality (6 MILPs, up to 300 s each)
+python main.py --q2 steps          # Q2: cap -> + budget balance -> + individual rationality, fair split, benchmark RI (about 1 h)
 python main.py --q2 indifference   # Q2: indifferent member-hours at the prices of C
 python main.py --q2 sensitivity    # Q2: the three steps along the cap factor f (33 MILPs, up to 240 s each)
+python main.py --q2 discount       # Q2: the three steps along the tariff discount beta (21 MILPs, up to 300 s each)
+python main.py --q2 infeasibility  # Q2: phase-1 MILP that tries to prove one price cannot meet BB and IR (up to 2 h)
 ```
+Many Q2 MILPs stop at their time limit, and each run (number of threads, Gurobi seed) can return a different point.
+Every such point is feasible, so the best one is a valid upper bound: `q2.best_of_runs` combines several runs of a
+sensitivity study, keeping the best point per value and variant. The discount study in the report combines three runs
+and the base case of `--q2 steps`.
 
 ## 2. Repository structure
 
@@ -76,7 +82,8 @@ src/
   models.py                    Q1: the community models R, I and C as one parametrized LP (CommunityModel)
   q1.py                        Q1: experiments (validation, base case, sweep, settlement)
   pricing.py                   Q2: the pricing problem DP as one parametrized MILP (PricingModel: KKT + big-M + strong duality)
-  q2.py                        Q2: experiments (validation, three steps, indifference, sensitivity to the cap)
+  q2.py                        Q2: experiments (validation, three steps, who pays for congestion, indifference,
+                               sensitivity to the cap and to the discount, infeasibility proof)
   data_loader.py               load_community("base", day="d1") -> CommunityData:
                                  .members     one Assignment 1 InputData per member (same attribute names as in Assignment 1)
                                  .contract    ContractData: cap, penalty, discount, individual caps and shares of model I

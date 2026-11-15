@@ -26,6 +26,7 @@ Units: energies in kWh per hour, prices in DKK/kWh, costs in DKK.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 import gurobipy as gp
@@ -255,6 +256,8 @@ class PricingResult:
     status: str                                   # "optimal", "time limit", "infeasible", ...
     objective: float | None = None                # community cost J^DP = D + sum_i K_i (+ penalty on IR slack) (DKK)
     gap: float | None = None
+    bound: float | None = None                    # best bound of the MILP on its objective (proves infeasibility if > 0
+                                                  # for objective='violation')
     runtime: float | None = None
     prices: dict[str, np.ndarray] = field(default_factory=dict)       # group -> x_t (DKK/kWh)
     member_price: dict[str, np.ndarray] = field(default_factory=dict) # consumer_id -> the price it faces
@@ -309,9 +312,14 @@ class PricingModel:
                  cap=None, complementarity: str = "bigm", big_m_dual: float = 50.0, no_waste: bool | None = None,
                  benchmarks: dict[str, float] | None = None, time_limit: float = 300, mip_gap: float = 1e-6,
                  warm_start: bool = True, fix_dispatch=None, welfare_bound: bool = True, start_prices=None,
-                 gurobi_params: dict | None = None, verbose: bool = False):
+                 gurobi_params: dict | None = None, objective: str = "welfare", verbose: bool = False):
         if requirements not in REQUIREMENTS:
             raise ValueError(f"requirements must be one of {REQUIREMENTS}")
+        if objective not in ("welfare", "violation"):
+            raise ValueError("objective must be 'welfare' or 'violation'")
+        if objective == "violation" and not (requirements == "bb_ir" and ir_soft):
+            raise ValueError("objective='violation' needs requirements='bb_ir' and ir_soft=True")
+        self.objective_kind = objective
         self.com, self.requirements, self.bb, self.ir_benchmark = com, requirements, bb, ir_benchmark
         self.ir_soft, self.ir_penalty = ir_soft, ir_penalty
         self.T = T = len(com.energy_price)
@@ -365,8 +373,9 @@ class PricingModel:
         self.dso_bill = self.p_imp @ self.P_imp - self.p_exp @ self.P_exp + self.alpha * self.P_exc.sum()
         own = sum(f["own_cost"] for f in self.follower.values())
         payments = sum(f["dual_obj"] - f["own_cost"] for f in self.follower.values())   # sum_i Pi_i (strong duality)
-        objective = self.dso_bill + own
-        self.J_C = self.C_model.solve().cost["total"]
+        self.welfare = objective = self.dso_bill + own                                   # community cost (DKK)
+        C_solution = self.C_model.solve()
+        self.lambda_C, self.J_C = C_solution.price, C_solution.cost["total"]
         if welfare_bound:
             m.addConstr(objective >= self.J_C - 1e-6, name="welfare_bound")             # valid: DP >= C
         if fix_dispatch is not None:
@@ -387,6 +396,9 @@ class PricingModel:
                     m.addConstr(f["dual_obj"] <= self.benchmark[cid], name=f"IR_{cid}")
             if ir_soft:
                 objective = objective + ir_penalty * gp.quicksum(self.s.values())
+        if self.objective_kind == "violation":
+            # phase-1 problem: the smallest total IR violation any prices can reach; its bound > 0 proves infeasibility
+            objective = gp.quicksum(self.s.values())
         m.setObjective(objective, GRB.MINIMIZE)
 
         self.start_prices = start_prices
@@ -445,7 +457,7 @@ class PricingModel:
             for g, x in self.x.items():
                 x.Start = self.start_prices[g] if isinstance(self.start_prices, dict) else self.start_prices
             return
-        lam = np.clip(self.C_model.solve().price, self.price_lo, self.price_hi)
+        lam = np.clip(self.lambda_C, self.price_lo, self.price_hi)
         for x in self.x.values():
             x.Start = lam
 
@@ -479,12 +491,63 @@ class PricingModel:
         m = self.gurobi
         size = self.size()
         m.optimize()
+        return self._collect(self.variant, size, m.Runtime)
+
+    def refine(self, res: PricingResult, fairness: bool = True, regularize: bool = True, tol: float = 1e-3,
+               time_limit: float | None = None) -> PricingResult:
+        """Choose, among the solutions as good as `res`, a fair split and then interpretable prices (lexicographic).
+
+        The welfare objective does not decide how the gain is shared, so many prices are equally good. Keeping the
+        community cost of `res` (and its IR violation, if soft) within `tol` DKK:
+          stage 2 (fairness)    maximize the smallest gain of a member against its IR benchmark (max-min);
+          stage 3 (regularize)  keeping that smallest gain, minimize sum_t |x_t - lambda_t^C| over all price vectors,
+                                so that a price only departs from the dual price of C where it has to.
+        Each stage starts from the previous solution. Returns the refined result (variant name + ',fair' / ',reg')."""
+        if not res.feasible:
+            return res
+        m = self.gurobi
+        if time_limit is not None:
+            m.Params.TimeLimit = time_limit
+        start = time.time()
+        for v in m.getVars():
+            v.Start = v.X
+        m.addConstr(self.welfare <= res.cost["total"] + tol, name="keep_welfare")
+        if self.s:
+            m.addConstr(gp.quicksum(self.s.values()) <= sum(res.ir_slack.values()) + tol, name="keep_violation")
+        name = res.variant
+        if fairness and self.benchmark:
+            z = m.addVar(lb=-GRB.INFINITY, name="smallest_gain")
+            for cid, f in self.follower.items():
+                m.addConstr(z <= self.benchmark[cid] - f["dual_obj"])
+            m.setObjective(z, GRB.MAXIMIZE)
+            m.optimize()
+            if m.SolCount:
+                m.addConstr(z >= z.X - tol, name="keep_fairness")
+                for v in m.getVars():
+                    v.Start = v.X
+            name += ",fair"
+        if regularize:
+            dev = []
+            for x in self.x.values():
+                d = m.addMVar(self.T)
+                m.addConstr(d >= x - self.lambda_C)
+                m.addConstr(d >= self.lambda_C - x)
+                dev.append(d.sum())
+            m.setObjective(gp.quicksum(dev), GRB.MINIMIZE)
+            m.optimize()
+            name += ",reg"
+        return self._collect(name, self.size(), time.time() - start)
+
+    def _collect(self, variant: str, size: dict, runtime: float) -> PricingResult:
+        """Read the current solution of the Gurobi model into a PricingResult."""
+        m = self.gurobi
         status = {GRB.OPTIMAL: "optimal", GRB.TIME_LIMIT: "time limit", GRB.INFEASIBLE: "infeasible",
                   GRB.INF_OR_UNBD: "infeasible"}.get(m.Status, f"gurobi status {m.Status}")
+        bound = m.ObjBound if m.IsMIP and m.Status in (GRB.OPTIMAL, GRB.TIME_LIMIT) else None
         if m.SolCount == 0:
-            return PricingResult(self.variant, status, runtime=m.Runtime, size=size)
+            return PricingResult(variant, status, runtime=runtime, size=size, bound=bound)
 
-        res = PricingResult(self.variant, status, objective=m.ObjVal, gap=m.MIPGap, runtime=m.Runtime, size=size)
+        res = PricingResult(variant, status, objective=m.ObjVal, gap=m.MIPGap, runtime=runtime, size=size, bound=bound)
         res.prices = {g: x.X for g, x in self.x.items()}
         res.P_imp, res.P_exp, res.P_exc = self.P_imp.X, self.P_exp.X, self.P_exc.X
         res.dso_bill = float(self.dso_bill.getValue())

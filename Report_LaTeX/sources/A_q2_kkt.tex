@@ -29,3 +29,22 @@ Since the two bounds of $\ell_t$ never coincide, at most one of their duals is p
 In the same way $\underline{\mu}^{\mathrm{PV}}_t\leq c^{\mathrm{PV}}$ and $\overline{\mu}^{\mathrm{PV}}_t\leq\overline{x}-c^{\mathrm{PV}}$.
 These bounds hold at every KKT point, so they cut off no response.
 The battery duals use the generic constant $M^{\mathrm{D}}=50$~DKK/kWh, and after each solve we check that none of them reaches it.
+
+\subsection*{Choosing among equally good prices (Question 2)}\label{app:refine}
+Let $(J^\star,s^\star)$ be the community cost and the total IR violation of a solution of~\eqref{eq:DP}.
+The refinement solves two more MILPs over the same constraints, each keeping the results of the previous stages within $10^{-3}$~DKK:
+\begin{align*}
+\text{fairness:}\quad & \max_{\cdot}\ z \quad\text{s.t.}\quad z\leq J^{\mathrm{bench}}_i-\Phi_i(\xi_i)\ \ \forall i,\qquad J^{\mathcal{DP}}\leq J^\star,\qquad \textstyle\sum_is_i\leq s^\star,\\
+\text{regularization:}\quad & \min_{\cdot}\ \textstyle\sum_{g}\sum_t|x_{g,t}-\lambda_t| \quad\text{s.t.}\quad z\geq z^\star,\qquad J^{\mathcal{DP}}\leq J^\star,\qquad \textstyle\sum_is_i\leq s^\star,
+\end{align*}
+where $g$ runs over the price groups, $\lambda_t$ is the dual price of $\mathcal{C}$, and the absolute values are linearized with one auxiliary variable per hour and group.
+The first stage gives the most even split of the gain (max-min); the second picks, among the prices that achieve it, those that depart least from $\lambda_t$, so that a price only moves where it has to.
+
+\subsection*{Phase-1 problem for the infeasibility of a uniform price (Question 2)}\label{app:phase1}
+To test whether one price per hour can meet both requirements, we drop the welfare from the objective and solve
+\begin{equation*}
+\min\ \textstyle\sum_is_i\quad\text{s.t.}\quad\eqref{eq:DP_upper},\ \text{KKT conditions of every }\mathcal{F}_i(x),\ \eqref{eq:DP_BB},\ \Phi_i(\xi_i)\leq J^{\mathrm{bench}}_i+s_i,\ s_i\geq0 .
+\end{equation*}
+Its optimal value is the smallest total IR violation that any uniform prices can reach.
+The best bound of the branch-and-bound is a valid lower bound on that value, so a strictly positive bound proves that the requirements are infeasible.
+We solved it with Gurobi's bound-oriented setting (\texttt{MIPFocus=3}) for two hours; the bound stayed at zero, which reflects the weak relaxation of the big-M complementarity rather than evidence that a uniform price exists.
