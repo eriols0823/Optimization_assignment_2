@@ -124,6 +124,7 @@ Every variant is a mixed-integer linear program, which Gurobi solves by branch-a
 On the base case it has 10\,296 variables, 2\,952 of them binary (one per complementarity pair, plus 48 with budget balance), and 10\,248 constraints.
 Writing the complementarity with big-M matters for the solution time: with the constants above, $\mathcal{DP}^{\mathrm{cap}}$ solves to optimality in about one second without a warm start, whereas with SOS1 constraints the gap was still 43\,\% after 300~s.
 
+The model is the class \texttt{PricingModel} in \texttt{src/pricing.py}; every experiment of this section is one function of \texttt{src/q2.py}, run by one command of \texttt{main.py} (README).
 We validate the model in three ways (\texttt{python main.py --q2 validate}).
 $\mathcal{DP}^{\mathrm{cap}}$ reaches $J^{\mathcal{C}}=372.16$~DKK exactly; the strong-duality and complementarity residuals are below $10^{-9}$, and re-solving every member's own linear program at the posted prices gives back the cost the manager anticipated; and at $x=\lambda$ the dispatch of $\mathcal{C}$ is a best response of every member, as the theory predicts.
 The validation also shows that the optimal prices are far from unique: depending on the solver's path, $\mathcal{DP}^{\mathrm{cap}}$ returns prices that leave the manager a surplus anywhere between about 40 and 170~DKK, all for the same welfare.
@@ -286,7 +287,7 @@ Budget balance stays almost free as long as the rent fits in the export hours, w
 This threshold depends on the price bound $\overline{x}_t$, a modelling choice with visible consequences.
 
 At the tight end individual rationality becomes impossible altogether: summing~\eqref{eq:DP_IR} under budget balance gives $\sum_is_i\geq J^{\mathcal{DP}}-J^{\mathcal{R}}\geq-V^{\mathcal{C}}$, and at $f=1.1$ the community loses 7.9~DKK even under central dispatch, so no prices, not even one per member, can leave every member better off.
-The best uniform price there leaves 87~DKK of violation with every member without PV blocking; prices per asset class reduce it to 23~DKK at $f=1.1$ and 8~DKK at $f=1.2$.
+The best uniform price there leaves 87~DKK of violation with every member without PV blocking, a set that shrinks to ten members at $f=1.2$ and to C2, C3, C4, C3\_B and C4\_B in the base case; prices per asset class reduce the violation to 23~DKK at $f=1.1$ and 8~DKK at $f=1.2$, with only L3 and L4 members blocking.
 Where the gap is still open these soft results are the best points found, hence upper bounds on the smallest possible violation.
 
 \begin{figure}[htbp]

@@ -2,6 +2,7 @@
 % src/pricing.py (add_member_kkt). Member index i dropped; t in T; e_{-1} = e^init.
 \subsection*{KKT conditions of the member's problem (Question 2)}\label{app:kkt_member}
 The duals of~\eqref{eq:DP_member} are $\nu_t$ (free) for~\eqref{eq:dev}, $\mu^E\geq0$ for~\eqref{eq:emin}, $\underline{\mu}^L_t,\overline{\mu}^L_t\geq0$ for the bounds~\eqref{eq:lbounds}, $\underline{\mu}^{\mathrm{PV}}_t,\overline{\mu}^{\mathrm{PV}}_t\geq0$ for~\eqref{eq:pv}, $\psi_t$ (free) for~\eqref{eq:soc}, $\underline{\mu}^{\mathrm{ch}}_t,\overline{\mu}^{\mathrm{ch}}_t,\underline{\mu}^{\mathrm{dis}}_t,\overline{\mu}^{\mathrm{dis}}_t,\underline{\mu}^{e}_t,\overline{\mu}^{e}_t\geq0$ for~\eqref{eq:batbounds} and $\mu^{\mathrm{end}}\geq0$ for~\eqref{eq:eod}.
+Every inequality is written as $g\leq0$ and enters the Lagrangian as $+\mu\,g$ with $\mu\geq0$ (the lower bounds as $\ell^{\mathrm{lo}}_t-\ell_t\leq0$, the daily minimum as $E^{\min}-\sum_t\ell_t\leq0$, the end of the day as $e^{\mathrm{init}}-e_{23}\leq0$); the equalities enter as $+\nu_t\big(d^{+}_t-d^{-}_t-\ell_t+\hat{\ell}_t\big)$ and $+\psi_t\big(e_{t-1}+\eta^{\mathrm{ch}}p^{\mathrm{ch}}_t-p^{\mathrm{dis}}_t/\eta^{\mathrm{dis}}-e_t\big)$.
 With $q_t$ substituted by~\eqref{eq:net}, stationarity reads
 \begin{align*}
 &\ell_t: && x_t-\nu_t-\mu^E-\underline{\mu}^L_t+\overline{\mu}^L_t=0, \qquad
