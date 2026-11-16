@@ -40,6 +40,7 @@ The manager chooses the prices and the exchange at the connection point, anticip
 \end{subequations}
 The objective~\eqref{eq:DP_obj} is the welfare of $\mathcal{C}$: the internal payments $\sum_tx_tq_{i,t}$ are transfers between the members and the manager and cancel out.
 The manager therefore acts in the interest of the community but is indifferent to how the welfare is shared; the prices only matter through the dispatch they induce.
+
 We bound the prices by $\underline{x}_t=0$, since a negative price would pay members to waste energy, and by $\overline{x}_t=\max_s\tilde{p}^{\mathrm{imp}}_s+\alpha^{\mathrm{DSO}}$, since no kWh can ever cost the community more; both contain every value $\lambda_t$ took in Question~1.
 
 Two properties follow directly.
@@ -58,6 +59,7 @@ The stationarity conditions are linear in the prices and the duals, because $x_t
 What remains non-convex are the complementarity conditions $0\leq a\perp b\geq0$.
 We write each of them with one binary $u$ as $a\leq M^{\mathrm{P}}u$ and $b\leq M^{\mathrm{D}}(1-u)$.
 The constants $M^{\mathrm{P}}$ follow from the bounds of $\mathcal{X}_i$; for the load and the PV, the constants $M^{\mathrm{D}}$ follow from the KKT conditions themselves, so they cut off no response (Appendix~A); for the battery we use $M^{\mathrm{D}}=50$~DKK/kWh and check after every solve that no dual reaches it.
+
 The objective~\eqref{eq:DP_obj} contains no product of a price and a quantity, so the variant with the contract only, $\mathcal{DP}^{\mathrm{cap}}$, needs no further step.
 The requirements below do contain the payments $\Pi_i=\sum_tx_tq_{i,t}$, which are bilinear.
 Strong duality of $\mathcal{F}_i(x)$ gives $\Pi_i+K_i=\Phi_i(\xi_i)$, the dual objective of member $i$, which is linear in the duals $\xi_i$ because the prices only appear in the dual constraints (Appendix~A).
@@ -70,6 +72,7 @@ The manager is a non-profit entity, so the payments it collects must equal the D
 \sum_{i\in\mathcal{M}}\big(\Phi_i(\xi_i)-K_i\big)=D .
 \end{equation}
 We use an equality rather than an inequality because~\eqref{eq:DP_obj} does not see the transfers: with an inequality the surplus would be arbitrary among the optimal solutions.
+
 The equality has a side effect: the manager could balance its budget by wasting money at the meter, importing and exporting in the same hour or paying the penalty below the cap.
 Two binaries per hour, $u_t$ and $z_t$, rule this out through $P^{\mathrm{imp}}_t\leq Mu_t$, $P^{\mathrm{exp}}_t\leq M(1-u_t)$, $P^{\mathrm{exc}}_t\leq Mz_t$ and $P^{\mathrm{exc}}_t\leq P^{\mathrm{imp}}_t-\overline{P}^{\mathrm{DSO}}_t+M(1-z_t)$.
 
@@ -85,6 +88,7 @@ A stricter variant, $\mathrm{IR}^{\mathcal{RI}}$, uses $\min(J^{\mathcal{R}}_i,J
 \paragraph{Infeasibility.}
 A single price per hour may not satisfy both requirements, so we extend the same model in two ways.
 In the soft variant $\mathcal{DP}^{\mathrm{BB,IR,soft}}$, each benchmark in~\eqref{eq:DP_IR} is relaxed by a slack $s_i\geq0$ and $\rho\sum_is_i$ with $\rho=10^3$ is added to~\eqref{eq:DP_obj}; the members with $s_i>0$ are the ones blocking, and $\sum_is_i$ is what would have to be given up to satisfy them.
+
 With price discrimination, $x_t$ is replaced by one price vector per asset class ($\mathcal{DP}^{\cdot,\mathrm{asset}}$, four vectors) or per member ($\mathcal{DP}^{\cdot,\mathrm{member}}$), which tells us how many price signals the requirements need.
 To test whether a uniform price is truly infeasible rather than hard to find, we also solve a phase-1 problem that minimizes $\sum_is_i$ alone: a positive lower bound on its value proves infeasibility (Appendix~A).
 
@@ -192,6 +196,7 @@ This step says nothing about who pays: the solver returned prices that leave the
 Returning the rent costs almost no welfare, 0.02~DKK, but not none: with the dispatch of $\mathcal{C}$ fixed, no uniform price balances the budget, so the dispatch has to move slightly.
 The regularized prices show how the manager does it (Figure~\ref{fig:q2_prices}): they coincide with $\lambda_t$ except for small moves in hours 15--17 and for the export hours 19 and 20, where the price rises to 12.6 and 8.7~DKK/kWh.
 In those hours every battery already discharges at full power, so nobody can react and the higher price only moves money; hour 19 reaches the bound $\overline{x}$, which is why a second hour is needed.
+
 The money goes to whoever sells in those hours, above all the members with both PV and a battery, while the households without assets keep paying for congestion what they paid at $\lambda_t$ (Table~\ref{tab:DP_congestion}).
 Six members are still worse off than in $\mathcal{R}$: the four households without assets and the two stiffest battery owners, C3\_B and C4\_B.
 This is the limitation of a uniform price: every krone handed back through the price of an hour goes to everyone who trades in that hour.
@@ -199,6 +204,7 @@ This is the limitation of a uniform price: every krone handed back through the p
 \paragraph{Step 3: individual rationality.}
 With one price per hour the solver found no prices meeting both requirements within 300~s, and the phase-1 problem did not settle the question: after two hours its lower bound was still zero, because once the binaries are relaxed complementarity is lost, each member's dual objective can fall below its true cost, and the constraints hold trivially.
 The infeasibility of a uniform price in the base case is therefore a numerical finding, not a proof.
+
 The soft variant gives the best compromise found: 10.6~DKK of violation, borne by C2, C3, C4, C3\_B and C4\_B, at a welfare loss of 10.5~DKK and 1.4~kWh above the cap.
 To protect these members the manager has to flatten the prices of the capped hours (red line in Figure~\ref{fig:q2_prices}), which lets some flexible load back in.
 The blocking members are the stiff loads without PV: they buy their reference profile precisely in the hours where the price must stay high to keep the flexible members out, and a single price cannot tell the two groups apart.
@@ -208,6 +214,7 @@ With one price vector per asset class both requirements hold at a welfare loss o
 The fairness stage then decides the split.
 Per member, every member can get exactly the same gain, $V^{\mathcal{C}}/16=1.63$~DKK.
 Per asset class it cannot, because the four members of a class share one price: the L3 and L4 members of every class end up with 0.16~DKK each, while the L1 members gain 3.9 to 4.8~DKK.
+
 Measured against the stricter benchmark $\min(J^{\mathcal{R}}_i,J^{\mathcal{I}}_i)$, which three members (C1\_B, C2\_B, C1\_PVB) prefer by at most 3.85~DKK, the uniform price gets slightly worse (12.8~DKK of violation, C1\_B and C2\_B now blocking), while discrimination costs nothing extra: the asset-class prices meet it at the same 1.2~DKK and the member prices give everyone its benchmark plus 1.27~DKK.
 Nobody would then prefer to leave the community, whether to sign nothing or to sign alone.
 
@@ -215,6 +222,7 @@ Nobody would then prefer to leave the community, whether to sign nothing or to s
 Splitting each payment into an energy part at the meter price $m_t$ and a congestion part $\sum_t(x_t-m_t)\,q_{i,t}$ (Table~\ref{tab:DP_metrics}) shows who bears the cost of the cap; summed over the members, the congestion parts equal $B+\alpha^{\mathrm{DSO}}X$.
 At $\lambda_t$ the households without assets pay 89 of the 164~DKK of rent and those with only a battery another 71 (Table~\ref{tab:DP_congestion}); by load class, L3 and L4 pay 120~DKK.
 These are the members with the least room to move, who keep buying in the capped hours at the price that keeps the others out.
+
 Budget balance alone does not change what they pay; it hands the rent to the PV and battery owners.
 With prices per asset class or per member, the households without assets pay 8--10~DKK for congestion instead of 89, and the PV and battery owners receive about what they received at $\lambda_t$.
 
@@ -273,8 +281,10 @@ The results confirm this and place the threshold between $f=1.3$ and $f=1.4$: fr
 The cause is the merit order of Section~\ref{sec:q2_indifference}.
 At $f=1.3$ the cap still forces the stiffest class, L4, to shift 0.4~kWh out of hour 11, which lifts the price of that hour to 5.41~DKK/kWh; at $f=1.4$ no L4 load needs to move, the highest price drops to 3.23~DKK/kWh (set by L3) and the rent halves from 164 to 84~DKK, little enough for one price to leave all the stiff members better off.
 A uniform price fails as soon as the cap reaches the stiffest members.
+
 Budget balance stays almost free as long as the rent fits in the export hours, where nobody reacts to the price, that is, as long as it does not exceed $\sum_t(\overline{x}_t-\lambda_t)P^{\mathrm{exp}}_t$: 164 against 228~DKK in the base case, but 233 against 205~DKK at $f=1.2$, where returning it costs 6.9~DKK.
 This threshold depends on the price bound $\overline{x}_t$, a modelling choice with visible consequences.
+
 At the tight end individual rationality becomes impossible altogether: summing~\eqref{eq:DP_IR} under budget balance gives $\sum_is_i\geq J^{\mathcal{DP}}-J^{\mathcal{R}}\geq-V^{\mathcal{C}}$, and at $f=1.1$ the community loses 7.9~DKK even under central dispatch, so no prices, not even one per member, can leave every member better off.
 The best uniform price there leaves 87~DKK of violation with every member without PV blocking; prices per asset class reduce it to 23~DKK at $f=1.1$ and 8~DKK at $f=1.2$.
 Where the gap is still open these soft results are the best points found, hence upper bounds on the smallest possible violation.
@@ -290,6 +300,7 @@ Where the gap is still open these soft results are the best points found, hence 
 % Command: python main.py --q2 discount (three runs combined with q2.best_of_runs)
 As a second dimension we varied $\beta^{\mathrm{DSO}}$ between 0.4 and 0.95 at the base-case cap (Table~\ref{tab:DP_discount}), expecting it to change how much there is to share but not who pays for the congestion, since the cap stays the same.
 The results support this: the value of $\mathcal{C}$ grows from $-7.9$ to 45.9~DKK while the rent only grows from 146 to 181~DKK, at the dual price 13 members are worse off than in $\mathcal{R}$ at every $\beta$, and budget balance stays almost free.
+
 With one price per hour we found no feasible split at any $\beta$; even at $\beta=0.95$ the best point leaves 6.7~DKK of violation, with C2, C3 and C4 blocking throughout.
 Prices per asset class meet both requirements from $\beta=0.75$ on, at no welfare cost from $\beta=0.85$, and below that leave a violation that grows as the discount falls; at $\beta=0.4$ the community loses even under $\mathcal{C}$, so no prices can satisfy individual rationality.
 In short, the cap decides whether a single price can work, and the discount decides whether there is enough value for discriminating prices to work.
@@ -322,6 +333,7 @@ This holds in the optimistic sense only, since the optimal prices sit on the mem
 Budget balance is almost free.
 Individual rationality is what a uniform price struggles with: the stiff members without PV need low prices in exactly the hours where the flexible members need high ones.
 At the dual price the households without assets pay more than half of the congestion rent, and budget balance alone hands that rent to whoever sells in the export hours rather than back to them.
+
 We found no uniform price that leaves every member better off than without a contract.
 One price per asset class achieves it for 1.2~DKK of welfare and one price per member at no cost, with the gain shared equally; both also meet the stricter benchmark that includes the individual contract.
 The contract decides which is needed: with a looser cap a uniform price is enough, with a cap so tight that the community loses as a whole no prices can help, and the discount only changes how much there is to share.
@@ -330,10 +342,12 @@ We recommend that the manager impose both requirements and, when the cap is tigh
 It is the only scheme that keeps the whole welfare of $\mathcal{C}$: with the dispatch of $\mathcal{C}$ fixed, member prices that balance the budget and satisfy individual rationality exist, whereas uniform and asset-class prices do not.
 It also lets the manager choose the split: the max-min stage gives every member the same 1.63~DKK, the most even division of the 26~DKK the community gains, and the regularized prices equal $\lambda_t$ except in hours where the member already sits at a bound of its load or battery, where the price changes nothing but its bill.
 The common scarcity signal steers the dispatch; the personal deviations only settle who pays.
+
 Its weakness is information: a member's price depends on its own preferences, which the manager is assumed to know, so a member could misreport them to obtain a better price.
 Question~3 measures how much this assumption is worth.
 Two practical limits follow.
 Per-member prices are a daily settlement that must be recomputed whenever a member changes how it uses energy, and they cannot be published as a tariff for a new community; prices per asset class can, since a PV system or a battery does not change from one day to the next.
 A uniform price with a refund that does not depend on behaviour would keep every member facing the same incentive to shift, but it cannot make everyone whole here: returning the rent in equal shares of 10.2~DKK on top of the dual price still leaves seven members worse off than without a contract (C4 by 12.9~DKK), because who loses depends on the member's type.
+
 Prices per asset class are therefore the fallback when sixteen personal signals are not acceptable: four tariffs tied to observable equipment, at the cost of 1.2~DKK of welfare and an uneven split in which the stiffest member of every class gains only 0.16~DKK.
 For the DSO this is the other side of the trade-off of Question~1: a looser cap allows a simple uniform tariff but removes less congestion.
