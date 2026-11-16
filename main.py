@@ -13,11 +13,12 @@
     python main.py --q2 steps                        # Question 2: cap -> + budget balance -> + individual rationality
     python main.py --q2 indifference                 # Question 2: indifferent member-hours at the prices of C
     python main.py --q2 sensitivity                  # Question 2: the three steps along the cap factor f
-    python main.py --q2 discount                     # Question 2: the three steps along the tariff discount beta
+    python main.py --q2 discount                     # Question 2: the three steps along the tariff discount beta (3 runs)
     python main.py --q2 infeasibility                # Question 2: try to prove that one price cannot meet BB and IR
 
-No model is provided: build your Assignment 1 model class on the ``InputData`` of each member, then the community
-models of the assignment (R, I, C, DP, ...) on top of it, one function per experiment, writing to ``results/``.
+The models live in ``src/`` (``models.py``: R, I and C as one parametrized LP; ``pricing.py``: the pricing problem DP
+as one parametrized MILP) and every experiment of the report is one function in ``src/q1.py`` or ``src/q2.py``, writing
+its tables and figures to ``results/<community>/``.
 """
 from __future__ import annotations
 
@@ -75,9 +76,7 @@ def main() -> None:
             table = q2.sensitivity(com, RESULTS_DIR / args.community)
             q2.plot_sensitivity(table, RESULTS_DIR / args.community)
         elif args.q2 == "discount":
-            table = q2.sensitivity(com, RESULTS_DIR / args.community, values=q2.DISCOUNTS, dimension="discount",
-                                   time_limit=300)
-            q2.plot_sensitivity(table, RESULTS_DIR / args.community, key="beta")
+            q2.discount_runs(com, RESULTS_DIR / args.community)
         elif args.q2 == "infeasibility":
             q2.infeasibility(com, RESULTS_DIR / args.community)
         else:

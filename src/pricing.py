@@ -7,7 +7,8 @@ community's welfare, anticipating the members' best responses.
 
 Single-level reformulation (report, Section 2):
   1. every member's LP is replaced by its KKT conditions (exact: the LP is convex and its constraints are linear);
-  2. every complementarity condition 0 <= a  _|_  b >= 0 is written as an SOS1 pair (default) or with big-M binaries;
+  2. every complementarity condition 0 <= a  _|_  b >= 0 is written with one binary and two big-M constants (default;
+     the dual constants of the load and PV pairs are derived from the KKT conditions) or as an SOS1 pair;
   3. the bilinear payment sum_t x_t q_it, needed by budget balance and individual rationality, is replaced by the
      member's dual objective minus its own cost (strong duality of the member's LP), which is linear.
 

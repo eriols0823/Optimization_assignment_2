@@ -6,7 +6,8 @@
     python main.py --q2 indifference  the member-hours where the best response at lambda^C is not unique, and the
                                       import if every member broke its ties against the manager
     python main.py --q2 sensitivity   the three steps along the tightness of the cap (CSV and figure in results/)
-    python main.py --q2 discount      the three steps along the tariff discount beta (CSV and figure in results/)
+    python main.py --q2 discount      the three steps along the tariff discount beta, three runs combined (CSV, figure
+                                      and the table of the report in results/)
     python main.py --q2 infeasibility try to prove that one price per hour cannot meet BB and IR (long run)
 """
 from __future__ import annotations
@@ -195,17 +196,18 @@ DISCOUNTS = (0.4, 0.5, 0.6, 0.7, 0.75, 0.85, 0.95)                      # beta^D
 
 
 def sensitivity(com, out_dir: Path, values=CAP_FACTORS, dimension: str = "cap", time_limit: float = 240,
-                tag: str = "", threads: int | None = None) -> pd.DataFrame:
-    """Sensitivity of the three steps to one contract term (Table 11 c): the cap factor f (dimension='cap', the cap is
-    scaled as f / 1.3 times the contract cap) or the tariff discount beta (dimension='discount'). For every value: the
-    value and the congestion rent of C, then DP^BB, DP^BB,IR,soft and DP^BB,IR,asset (feasibility, efficiency cost, IR
-    violation, blocking members). Saves q2_sensitivity<tag>.csv (cap) or q2_sensitivity_discount<tag>.csv."""
+                tag: str = "", threads: int | None = None, seed: int | None = None) -> pd.DataFrame:
+    """Sensitivity of the three steps to one contract term: the cap factor f (dimension='cap', the cap is scaled as
+    f / 1.3 times the contract cap) or the tariff discount beta (dimension='discount'). For every value: the value and
+    the congestion rent of C, then DP^BB, DP^BB,IR,soft and DP^BB,IR,asset (feasibility, efficiency cost, IR violation,
+    blocking members). Saves q2_sensitivity<tag>.csv (cap) or q2_sensitivity_discount<tag>.csv.
+    seed: Gurobi's random seed, to make a run reproducible and to combine several runs (best_of_runs)."""
     if dimension not in ("cap", "discount"):
         raise ValueError("dimension must be 'cap' or 'discount'")
     c = com.contract
     R = CommunityModel(com, "R").solve()
     variants = {name: kw for name, kw, _ in STEP_VARIANTS}
-    params = {"Threads": threads} if threads else None
+    params = {k: v for k, v in (("Threads", threads), ("Seed", seed)) if v is not None} or None
     rows = []
     for v in values:
         if dimension == "cap":
@@ -227,7 +229,6 @@ def sensitivity(com, out_dir: Path, values=CAP_FACTORS, dimension: str = "cap", 
             r = dp.solve()
             if name == "DP^BB" and r.feasible:
                 start = r.prices["all"]
-            # the asset-class rows of older runs were called "DP^BB,IR,asset,soft"; keep one name
             rows.append({**base, "variant": name, **_metrics(r, dp, R, I, C)})
             print("   ", {k: (round(x, 3) if isinstance(x, float) else x) for k, x in rows[-1].items()}, flush=True)
     table = pd.DataFrame(rows)
@@ -249,6 +250,31 @@ def best_of_runs(tables: list[pd.DataFrame], key: str = "f", penalty: float = 1e
     score = rows["J [DKK]"] + penalty * rows["IR violation [DKK]"].fillna(0.0)
     best = rows.assign(_score=score).sort_values("_score").drop_duplicates([key, "variant"])
     return best.drop(columns="_score").sort_values([key, "variant"]).reset_index(drop=True)
+
+
+def discount_runs(com, out_dir: Path, runs: int = 3, time_limit: float = 300, threads: int | None = None) -> pd.DataFrame:
+    """The discount study of the report: `runs` runs of sensitivity(dimension='discount') with Gurobi seeds 0, 1, ...,
+    combined with best_of_runs. Saves every run (q2_sensitivity_discount_run<k>.csv), the combined table
+    (q2_sensitivity_discount.csv, with the column 'run'), the figure, and the table of the report
+    (q2_discount_table.csv: V^C, rent of C, loss of DP^BB and the IR violation with one price and per asset class;
+    a '*' marks a value proven optimal, the others are the best points found)."""
+    tables = [sensitivity(com, out_dir, values=DISCOUNTS, dimension="discount", time_limit=time_limit,
+                          tag=f"_run{k}", threads=threads, seed=k) for k in range(runs)]
+    best = best_of_runs(tables, key="beta")
+    best.round(4).to_csv(out_dir / "q2_sensitivity_discount.csv", index=False)
+    plot_sensitivity(best, out_dir, key="beta")
+
+    def cell(variant: str, column: str) -> dict:
+        sub = best[best["variant"] == variant].set_index("beta")
+        return {b: f"{sub.loc[b, column]:.2f}{'*' if sub.loc[b, 'status'] == 'optimal' else ''}" for b in sub.index}
+    base = best.drop_duplicates("beta").set_index("beta")
+    table = pd.DataFrame({"V^C [DKK]": base["V^C [DKK]"].round(1), "rent of C [DKK]": base["rent of C [DKK]"].round(1),
+                          "loss of DP^BB [DKK]": cell("DP^BB", "loss vs C [DKK]"),
+                          "IR violation, one price [DKK]": cell("DP^BB,IR,soft", "IR violation [DKK]"),
+                          "IR violation, per asset class [DKK]": cell("DP^BB,IR,asset", "IR violation [DKK]")})
+    table.to_csv(out_dir / "q2_discount_table.csv")
+    print("\nSensitivity to the discount (best of the runs; * = proven optimal)\n", table.to_string(), sep="")
+    return best
 
 
 def infeasibility(com, out_dir: Path, time_limit: float = 7200, threads: int | None = None) -> dict:

@@ -82,6 +82,11 @@
 % no first-line indent; paragraphs are separated by a small vertical gap instead
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0.6em plus 0.1em}
+% let floats share pages with text instead of opening half-empty pages
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.85}
 \title{46750 - Optimization in Modern Power Systems - Assignment 2} % to reference as \title, dont use \maketitle
 \makeatletter\let\Title\@title\makeatother
 
@@ -224,10 +229,10 @@ showstringspaces=false
 \newpage
 \section{Appendix A} \label{ch6}
 
-All input data of the base cases are those of the repository. The table below lists the values
-that were chosen by the group. They are also set in the source code
-(\texttt{main.py} and \texttt{src/}), so every result can be reproduced with the commands given in
-each section.
+All input data are those of the repository (base community, day d1, contract file). The table below
+lists the values and solver settings chosen by the group. They are set in the source code
+(\texttt{main.py} and \texttt{src/}), so every result can be reproduced with the commands of the README.
+% Q1 and Q3 rows: add them here when their experiments are final.
 
 \begin{table}[H]
 \centering
@@ -236,28 +241,17 @@ each section.
 \toprule
 \textbf{Question} & \textbf{Parameter} & \textbf{Chosen values} \\
 \midrule
-2.(b).iv & Sweep of $c^{L}$ & 0.005 to 3.195~DKK/kWh in steps of 0.01 (offset by 0.005 so that no run lies on a price threshold) \\
-2.(c).iv & Sweep of $c^{Q}$ & 0.01 to 3.20~DKK/kWh$^2$ in steps of 0.01 \\
-2.(d) & Scenarios & Base: $c^{L} = 1.43$~DKK/kWh, $c^{Q} = 1.00$~DKK/kWh$^2$; low: $c^{L} = c^{Q} = 0.50$; high: $c^{L} = c^{Q} = 3.20$; Question~1 model with $\uL = c^{L}$ \\
-2.(e) & Disutility parameters & $\rho = 0.8$, $c^{Q} = 0.05$~DKK/kWh$^2$, $c^{S} = 0.06$~DKK/kWh$^2$ \\
-2.(e).iv & Price profiles & Mean of the base prices (1.32~DKK/kWh); flat; alternating $\pm 0.8$~DKK/kWh every hour; blocks of 4~h at $\pm 0.8$~DKK/kWh \\
+1 & Cap factor $f$, discount $\beta^{\mathrm{DSO}}$ & $f$ from 1.0 to 4.0 in steps of 0.1, $\beta^{\mathrm{DSO}}$ from 0 to 0.95 in steps of 0.05 (620 combinations); $\alpha^{\mathrm{DSO}}=10$~DKK/kWh \\
+1 & End of the day & $e_{i,23}\geq e^{\mathrm{init}}_i$ in every model, so that no model profits from emptying the battery \\
 \midrule
-3.(f) & $\Emin$ & 0 to 140~kWh in steps of 5 \\
-3.(f) & $c^{Q}$ & 0.1 to 5~DKK/kWh$^2$ in steps of 0.1 (with $\Emin = 40$~kWh) \\
-3.(f) & $\Lmax$ & 1.7 to 8~kWh/h in steps of 0.1 (with $\Emin = 40$~kWh) \\
-\midrule
-3.(g).i & Morning peak of $D+1$ & Searched in hours 0--11 of the following day, \eqref{eq:g_piend} \\
-3.(g).v & Price spread & 0, 0.5, 1, 1.5, 2 times the base spread, same mean, on both days \\
-3.(g).v & Price level & $-0.5$, 0, 0.5, 1.0~DKK/kWh added to all prices, on both days \\
-3.(g).v & $c^{Q}$ & 0.02, 0.1, 0.3, 1, 3, 10~DKK/kWh$^2$ \\
-3.(g).v & Capacity $\Ebat$ & 1, 2, 4, 8, 16~kWh, with $\einit$ at 50\,\% of it \\
-3.(g).v & Power $\Pch = \Pdis$ & 0.5, 1, 1.5, 3, 6~kW \\
-3.(g).v & Efficiency $\etach = \etadis$ & 0.80, 0.85, 0.90, 0.95, 1.00 \\
-3.(g).v & End of the day & Trend $\pimp[23] + (\pimp[23] - \pimp[22])$; last price $\pimp[23]$; $\pimp[23]/\etach$; free end; cyclic; $\piend$ from 1.40 to 2.00~DKK/kWh in steps of 0.01 \\
-3.(g).v & Benchmark & Day $D$ and hours 0--10 of $D+1$; $\Emin$ on day $D$ only; no value for the energy left at the end \\
+2 & Price bounds & $\underline{x}_t=0$, $\overline{x}_t=\max_s\tilde{p}^{\mathrm{imp}}_s+\alpha^{\mathrm{DSO}}=12.625$~DKK/kWh \\
+2 & Big-M constants & Primal side from $\mathcal{X}_i$; dual side of the load and PV pairs from the KKT conditions (Appendix~\ref{app:kkt_member}); battery pairs $M^{\mathrm{D}}=50$~DKK/kWh, checked after every solve \\
+2 & Soft IR, refinement & $\rho=10^{3}$~DKK per DKK of violation; the fairness and regularization stages keep the welfare and the violation within $10^{-3}$~DKK \\
+2 & Solver & Gurobi~13, big-M binaries, \texttt{IntegralityFocus}=1, \texttt{MIPGap}=$10^{-6}$; MIP start at $\lambda_t$ (cap, budget balance) or at the prices of $\mathcal{DP}^{\mathrm{BB}}$ (uniform IR variants); 300~s per welfare MILP and 150~s per refinement stage on the base case \\
+2 & Sensitivity & Cap factor $f$ from 1.1 to 1.6 in steps of 0.1, then 2.0, 2.5, 3.0, 3.5 and 4.0, at 240~s per MILP; discount $\beta^{\mathrm{DSO}}$ of 0.4, 0.5, 0.6, 0.7, 0.75, 0.85 and 0.95 at 300~s, best of three runs; phase-1 problem 7\,200~s with \texttt{MIPFocus}=3 \\
 \bottomrule
 \end{tabularx}
-\caption{Values chosen by the group.}
+\caption{Values and solver settings chosen by the group.}
 \label{tab:appendix}
 \end{table}
 

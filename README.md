@@ -66,13 +66,14 @@ python main.py --q2 validate       # Q2: DP^cap against C (MILP vs. the duals of
 python main.py --q2 steps          # Q2: cap -> + budget balance -> + individual rationality, fair split, benchmark RI (about 1 h)
 python main.py --q2 indifference   # Q2: indifferent member-hours at the prices of C
 python main.py --q2 sensitivity    # Q2: the three steps along the cap factor f (33 MILPs, up to 240 s each)
-python main.py --q2 discount       # Q2: the three steps along the tariff discount beta (21 MILPs, up to 300 s each)
+python main.py --q2 discount       # Q2: the three steps along the tariff discount beta, 3 runs x 21 MILPs of up to 300 s (several hours)
 python main.py --q2 infeasibility  # Q2: phase-1 MILP that tries to prove one price cannot meet BB and IR (up to 2 h)
 ```
-Many Q2 MILPs stop at their time limit, and each run (number of threads, Gurobi seed) can return a different point.
-Every such point is feasible, so the best one is a valid upper bound: `q2.best_of_runs` combines several runs of a
-sensitivity study, keeping the best point per value and variant. The discount study in the report combines three runs
-and the base case of `--q2 steps`.
+Many Q2 MILPs stop at their time limit, and each run (Gurobi seed, number of threads) can return a different point.
+Every such point is feasible, so the best one is a valid upper bound: `--q2 discount` runs the discount study three
+times with seeds 0, 1 and 2 and `q2.best_of_runs` keeps the best point per value and variant (column `run` of
+`q2_sensitivity_discount.csv`); `q2_discount_table.csv` is the table of the report, with `*` on the values proven
+optimal. Solution times are those of a laptop (4 threads); the base-case tables of the report come from `--q2 steps`.
 
 ## 2. Repository structure
 
