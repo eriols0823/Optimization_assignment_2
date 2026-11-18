@@ -88,8 +88,13 @@ A stricter variant, $\mathrm{IR}^{\mathcal{RI}}$, uses $\min(J^{\mathcal{R}}_i,J
 \paragraph{Infeasibility.}
 A single price per hour may not satisfy both requirements, so we extend the same model in two ways.
 In the soft variant $\mathcal{DP}^{\mathrm{BB,IR,soft}}$, each benchmark in~\eqref{eq:DP_IR} is relaxed by a slack $s_i\geq0$ and $\rho\sum_is_i$ with $\rho=10^3$ is added to~\eqref{eq:DP_obj}; the members with $s_i>0$ are the ones blocking, and $\sum_is_i$ is what would have to be given up to satisfy them.
+Budget balance stays hard, since the manager cannot run a deficit, while individual rationality is relaxed only to measure how far it is from holding.
+We do not read $\rho$ as a price of the violation: in a mixed-integer program the penalty is not tied to the multiplier of the hard constraint, as it would be in a convex one.
+It is simply large enough for the violation to come first and the welfare second, since a DKK of violation outweighs every welfare difference in our results (at most 43~DKK).
 
 With price discrimination, $x_t$ is replaced by one price vector per asset class ($\mathcal{DP}^{\cdot,\mathrm{asset}}$, four vectors) or per member ($\mathcal{DP}^{\cdot,\mathrm{member}}$), which tells us how many price signals the requirements need.
+The three schemes are nested: a uniform price is an asset-class price with the four vectors equal, which is a member price with the vectors of each class equal.
+Each scheme is therefore a restriction of the next, and under the same requirements $J^{\mathcal{C}}\leq J^{\mathcal{DP},\mathrm{member}}\leq J^{\mathcal{DP},\mathrm{asset}}\leq J^{\mathcal{DP},\mathrm{uniform}}$; the difference between two of them is the value of the extra price signals.
 To test whether a uniform price is truly infeasible rather than hard to find, we also solve a phase-1 problem that minimizes $\sum_is_i$ alone: a positive lower bound on its value proves infeasibility (Appendix~A).
 
 \paragraph{Choosing among equally good prices.}
@@ -210,7 +215,7 @@ The soft variant gives the best compromise found: 10.6~DKK of violation, borne b
 To protect these members the manager has to flatten the prices of the capped hours (red line in Figure~\ref{fig:q2_prices}), which lets some flexible load back in.
 The blocking members are the stiff loads without PV: they buy their reference profile precisely in the hours where the price must stay high to keep the flexible members out, and a single price cannot tell the two groups apart.
 
-Price discrimination removes this conflict.
+Price discrimination removes this conflict, with the losses in the order the nesting predicts.
 With one price vector per asset class both requirements hold at a welfare loss of 1.2~DKK, about 5\,\% of the value of $\mathcal{C}$; with one price per member they hold at no loss at all, and the solver proves it optimal in seconds.
 The fairness stage then decides the split.
 Per member, every member can get exactly the same gain, $V^{\mathcal{C}}/16=1.63$~DKK.
