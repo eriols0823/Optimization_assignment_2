@@ -15,9 +15,18 @@
     python main.py --q2 sensitivity                  # Question 2: the three steps along the cap factor f
     python main.py --q2 discount                     # Question 2: the three steps along the tariff discount beta (3 runs)
     python main.py --q2 infeasibility                # Question 2: try to prove that one price cannot meet BB and IR
+    python main.py --q3 validate                     # Question 3: SDP with theta = 1 is DP; exactness; size against N
+    python main.py --q3 scenarios                    # Question 3: draw and save the in- and out-of-sample scenarios
+    python main.py --q3 exposure                     # Question 3: the deterministic prices under uncertainty
+    python main.py --q3 compare                      # Question 3: DP and the stochastic models, in and out of sample
+    python main.py --q3 nstudy                       # Question 3: SDP^E against the number of scenarios N
+    python main.py --q3 sweep [--parameter cvar_weight]   # Question 3: epsilon of SDP^CC (or the CVaR weight)
+    python main.py --q3 conditions                   # Question 3: two penalty levels x two levels of uncertainty
+                   [--n 10] [--time-limit 600] [--threads 4]   # options of the Question 3 commands
 
 The models live in ``src/`` (``models.py``: R, I and C as one parametrized LP; ``pricing.py``: the pricing problem DP
-as one parametrized MILP) and every experiment of the report is one function in ``src/q1.py`` or ``src/q2.py``, writing
+as one parametrized MILP; ``stochastic.py``: the stochastic pricing problem SDP and the evaluation of posted prices)
+and every experiment of the report is one function in ``src/q1.py``, ``src/q2.py`` or ``src/q3.py``, writing
 its tables and figures to ``results/<community>/``.
 """
 from __future__ import annotations
@@ -39,6 +48,12 @@ def main() -> None:
     ap.add_argument("--q1", choices=["validate", "base", "sweep", "settlement"], help="Question 1 experiment to run")
     ap.add_argument("--q2", choices=["validate", "steps", "indifference", "sensitivity", "discount", "infeasibility"],
                     help="Question 2 experiment to run")
+    ap.add_argument("--q3", choices=["validate", "scenarios", "exposure", "compare", "nstudy", "sweep", "conditions"],
+                    help="Question 3 experiment to run")
+    ap.add_argument("--n", type=int, default=None, help="Question 3: in-sample scenarios (compare, sweep, conditions)")
+    ap.add_argument("--time-limit", type=float, default=None, help="Question 3: seconds per MILP")
+    ap.add_argument("--threads", type=int, default=None, help="Question 3: Gurobi threads")
+    ap.add_argument("--parameter", default="margin", help="Question 3 sweep: margin (default), epsilon, epsilon_cap or cvar_weight")
     args = ap.parse_args()
 
     com = load_community(args.community, day=args.day)
@@ -81,6 +96,27 @@ def main() -> None:
             q2.infeasibility(com, RESULTS_DIR / args.community)
         else:
             q2.indifference(com, RESULTS_DIR / args.community)
+    if args.q3:
+        from src import q3
+        print()
+        out = RESULTS_DIR / args.community
+        kw = {"time_limit": args.time_limit} if args.time_limit else {}
+        kw["threads"] = args.threads
+        n = {"n": args.n} if args.n else {}
+        if args.q3 == "validate":
+            q3.validate(com, out, **kw)
+        elif args.q3 == "scenarios":
+            q3.scenarios(com, out)
+        elif args.q3 == "exposure":
+            q3.exposure(com, out, **kw)
+        elif args.q3 == "compare":
+            q3.compare(com, out, **n, **kw)
+        elif args.q3 == "nstudy":
+            q3.nstudy(com, out, **kw)
+        elif args.q3 == "sweep":
+            q3.sweep(com, out, args.parameter, **n, **kw)
+        else:
+            q3.conditions(com, out, **n, **kw)
 
 
 if __name__ == "__main__":

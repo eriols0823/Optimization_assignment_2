@@ -68,7 +68,21 @@ python main.py --q2 indifference   # Q2: indifferent member-hours at the prices 
 python main.py --q2 sensitivity    # Q2: the three steps along the cap factor f (33 MILPs, up to 240 s each)
 python main.py --q2 discount       # Q2: the three steps along the tariff discount beta, 3 runs x 21 MILPs of up to 300 s (several hours)
 python main.py --q2 infeasibility  # Q2: phase-1 MILP that tries to prove one price cannot meet BB and IR (up to 2 h)
+python main.py --q3 validate       # Q3: SDP with theta = 1 is DP of Q2; limit case; exactness with N = 2; size against N
+# (Q3 models impose budget balance; individual rationality against R is measured in every scenario, not imposed)
+python main.py --q3 scenarios      # Q3: draws and saves the scenarios (q3_scenarios.json: seeds and theta of every member)
+python main.py --q3 exposure       # Q3: the deterministic prices (DP at theta = 1) and lambda^C on 100 out-of-sample scenarios
+python main.py --q3 compare --n 3 --time-limit 300      # Q3: DP^BB, SDP^E, SDP^CVaR, SDP^CC, SDP^noDeficit on N = 3
+python main.py --q3 nstudy         # Q3: SDP^E for N = 1, 2, 3, 5, 10 (nested), same out-of-sample set
+python main.py --q3 sweep --n 3 --time-limit 300        # Q3: safety margin of the budget, 40 to 0 DKK, on N = 3 (--parameter epsilon, epsilon_cap, cvar_weight)
+python main.py --q3 conditions --n 3 --time-limit 300   # Q3: DP, SDP^E, SDP^CC for alpha in {10, 2}, theta in [0.8, 1.2] or [0.9, 1.1]
 ```
+Question 3 options: `--n` (in-sample scenarios of compare, sweep, conditions), `--time-limit` (seconds per MILP, default
+900), `--threads`. Scenarios: in-sample seed 1 (nested: the first N of one draw), out-of-sample seed 1001, 100 scenarios,
+the same for every model (`src/q3.py`: `SEED_IN`, `SEED_OUT`, `N_OUT`); `--q3 scenarios` writes them to
+`results/<community>/q3_scenarios.json`. The deterministic prices are solved once and saved to `q3_baseline_prices.csv`,
+which the other Q3 commands reuse (delete it to solve them again). A Q3 MILP that stops at its time limit is still
+feasible: its prices are evaluated like any other, and its status and gap are in the CSV (columns `status`, `gap`).
 Many Q2 MILPs stop at their time limit, and each run (Gurobi seed, number of threads) can return a different point.
 Every such point is feasible, so the best one is a valid upper bound: `--q2 discount` runs the discount study three
 times with seeds 0, 1 and 2 and `q2.best_of_runs` keeps the best point per value and variant (column `run` of
@@ -83,6 +97,11 @@ src/
   models.py                    Q1: the community models R, I and C as one parametrized LP (CommunityModel)
   q1.py                        Q1: experiments (validation, base case, sweep, settlement)
   pricing.py                   Q2: the pricing problem DP as one parametrized MILP (PricingModel: KKT + big-M + strong duality)
+  stochastic.py                Q3: the stochastic pricing problem SDP as one parametrized MILP (StochasticPricingModel:
+                               one price vector, one KKT system per member and scenario; objective E or CVaR; requirements
+                               in expectation, in every scenario or chance-constrained), scenarios, out-of-sample evaluation
+  q3.py                        Q3: experiments (validation, scenarios, exposure of the deterministic prices, comparison of
+                               the models, N study, sweep of epsilon or the CVaR weight, penalty x uncertainty conditions)
   q2.py                        Q2: experiments (validation, three steps, who pays for congestion, indifference,
                                sensitivity to the cap and to the discount, infeasibility proof)
   data_loader.py               load_community("base", day="d1") -> CommunityData:
