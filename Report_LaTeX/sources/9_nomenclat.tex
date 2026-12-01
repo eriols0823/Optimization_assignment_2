@@ -23,6 +23,8 @@ $i\in\mathcal{M}$ & Members of the community (16 in the base case) & -- \\
 $t\in\mathcal{T}$ & Hours of the day, $\{0,\dots,23\}$ & -- \\
 $\mathcal{T}^{\mathcal{R}}$ & Hours in which the import of $\mathcal{R}$ exceeds the cap & -- \\
 $\mathcal{X}_i$ & Feasible set of member $i$, constraints~\eqref{eq:member} & -- \\
+$s\in\mathcal{S}$ & Scenarios of the members' preferences, $|\mathcal{S}|=N$ ($\mathcal{SDP}$) & -- \\
+$\mathcal{X}_{i,s}$ & Feasible set of member $i$ in scenario $s$ (reference, bounds and daily minimum of the scenario) & -- \\
 \midrule
 \multicolumn{3}{@{}l}{\textit{Market, grid and contract}} \\
 $p_t$ & Day-ahead energy price & DKK/kWh \\
@@ -49,6 +51,9 @@ $E^{\mathrm{bat}}_i$ & Battery energy capacity & kWh \\
 $P^{\mathrm{ch}}_i$, $P^{\mathrm{dis}}_i$ & Maximum charging and discharging power & kW \\
 $\eta^{\mathrm{ch}}$, $\eta^{\mathrm{dis}}$ & Charging and discharging efficiencies & -- \\
 $e^{\mathrm{init}}_i$ & State of charge at the start of the day & kWh \\
+$\varphi_t$ & Reference load factor of the day, $\hat{\ell}_{i,t}=L^{\max}\varphi_t$ & -- \\
+$\theta_{i,s}$ & Scaling of the reference profile of member $i$ in scenario $s$, $\hat{\ell}_{i,t,s}=L^{\max}\varphi_t^{\theta_{i,s}}$ & -- \\
+$\pi_s$ & Probability of scenario $s$ ($1/N$) & -- \\
 \midrule
 \multicolumn{3}{@{}l}{\textit{Decision variables}} \\
 $y_i$ & All decisions of member $i$ (load, deviations, PV, battery), $y_i\in\mathcal{X}_i$ & -- \\
@@ -68,6 +73,8 @@ $s_i$ & Violation of the individual rationality of member $i$ (soft variant) & D
 $z$ & Smallest gain of any member against its benchmark (fairness stage) & DKK \\
 $u_t$, $z_t$ & Binaries excluding simultaneous import/export and a penalty below the cap & -- \\
 $M^{\mathrm{P}}$, $M^{\mathrm{D}}$ & Big-M constants of the primal and dual side of a complementarity pair (Appendix~A) & kWh, DKK/kWh \\
+$\zeta_s$ & Binary: scenario $s$ may exceed the cap ($\mathcal{SDP}^{\mathrm{CC}}$) & -- \\
+$\eta$, $\delta_s$ & Value-at-risk of the cost and excess cost of scenario $s$ above it ($\mathcal{SDP}^{\mathrm{CVaR}}$) & DKK \\
 \midrule
 \multicolumn{3}{@{}l}{\textit{Dual variables}} \\
 $\lambda_t$ & Internal price of $\mathcal{C}$: dual of the internal balance~\eqref{eq:C_bal} & DKK/kWh \\
@@ -97,6 +104,10 @@ $V^m$, $V^m_i$ & Gain of the community and of member $i$ against $\mathcal{R}$ &
 $X^m$ & Energy imported above the cap in model $m$ & kWh \\
 $F^m$, $F^m_i$ & Flexibility: energy above the cap removed against $\mathcal{R}$ & kWh \\
 $G^m$, $c^m$ & Tariff and penalty income of the DSO; its cost per kWh removed & DKK, DKK/kWh \\
+$J_s$, $\Phi_{i,s}$ & Cost of the community and of member $i$ in scenario $s$ ($\mathcal{SDP}$) & DKK \\
+$a$, $w$ & Confidence level and weight of the CVaR in $\mathcal{SDP}^{\mathrm{CVaR}}$ & -- \\
+$\varepsilon$ & Probability of the scenarios in which the cap may be exceeded ($\mathcal{SDP}^{\mathrm{CC}}$) & -- \\
+$\mathrm{VSS}$ & Value of the stochastic solution against $\mathcal{DP}$, out of sample & DKK \\
 \midrule
 \multicolumn{3}{@{}l}{\textit{Models (variants named by superscripts)}} \\
 $\mathcal{R}$, $\mathcal{I}$, $\mathcal{C}$ & No contract; individual contracts; community contract with central dispatch & -- \\
@@ -104,4 +115,6 @@ $\mathcal{F}_i(x)$ & Problem of member $i$ at posted prices $x$, \eqref{eq:DP_me
 $\mathcal{DP}^{\mathrm{cap}}$, $\mathcal{DP}^{\mathrm{BB}}$, $\mathcal{DP}^{\mathrm{BB,IR}}$ & Pricing problem with the contract only; with budget balance; with individual rationality (Table~\ref{tab:DP_variants}) & -- \\
 $\mathcal{DP}^{\cdot,\mathrm{soft}}$, $\mathcal{DP}^{\cdot,\mathrm{asset}}$, $\mathcal{DP}^{\cdot,\mathrm{member}}$ & Ways out of infeasibility: IR relaxed by $s_i$; one price per asset class; one price per member & -- \\
 $\mathrm{IR}^{\mathcal{RI}}$ & Individual rationality against $\min(J^{\mathcal{R}}_i,J^{\mathcal{I}}_i)$ instead of $J^{\mathcal{R}}_i$ & -- \\
+$\mathcal{F}_{i,s}(x)$ & Problem of member $i$ at posted prices $x$ in scenario $s$ & -- \\
+$\mathcal{SDP}^{E}$, $\mathcal{SDP}^{\mathrm{CVaR}}$, $\mathcal{SDP}^{\mathrm{CC}}$, $\mathcal{SDP}^{\mathrm{noDef}}$ & Stochastic pricing problem: risk-neutral; with CVaR in the objective; with a chance-constrained cap; with no budget deficit in any scenario & -- \\
 \end{xltabular}}

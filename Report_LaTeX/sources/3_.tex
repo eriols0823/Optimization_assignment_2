@@ -1,0 +1,260 @@
+In Question~2 the manager knew exactly how every member would react to its prices, which is what allowed one price per hour to reproduce $\mathcal{C}$. In practice the manager posts the prices the day before, without knowing how much each member will actually want to consume, so the responses it anticipates, and with them the community's import, the penalty, the budget and the members' gains, become uncertain. We therefore extend $\mathcal{DP}$ to a two-stage stochastic problem in which the prices are decided before the members' preferences are revealed, and ask how the manager should protect itself against the violations this uncertainty causes and what each way of protecting itself costs, both on the scenarios it plans with and on new ones.
+
+In short: the deterministic prices of Question~2 run a budget deficit on 94\,\% of new days and exceed the cap on 55\,\% of them, because they balance the budget only on the members' ties.
+Planning with three scenarios repairs most of this at no expected cost, and a CVaR objective also removes most of the tail; guaranteeing the budget on every day is possible but costs the members about 40~DKK/day.
+
+\subsection{Uncertain preferences and scenarios}\label{sec:q3_scenarios}
+Following the uncertainty file, the reference profile of member $i$ in scenario $s$ is $\hat{\ell}_{i,t,s}=L^{\max}\varphi_t^{\,\theta_{i,s}}$, where $\varphi_t$ is the reference load factor of the day and $\theta_{i,s}\in[0.8,1.2]$ is one scaling parameter per member, drawn uniformly (a scaled Beta distribution with $\kappa=2$).
+Since $\varphi_t\in[0,1]$, a value $\theta_{i,s}<1$ raises the whole profile and $\theta_{i,s}>1$ lowers it, and the daily minimum and the hourly bounds follow the profile, so that $E^{\min}_{i,s}=\sum_t\hat{\ell}_{i,t,s}$ and the load stays within $\pm\overline{\Delta}$ of the new reference.
+The uncertainty therefore enters the feasible set $\mathcal{X}_{i,s}$ of every member rather than its cost, and it changes how much energy a member needs over the day, between 14.2 and 18.7~kWh against 16.2~kWh in the base case.
+
+The draws are independent across members and are merged into joint scenarios $s\in\mathcal{S}$ of equal probability $\pi_s=1/N$ with the module provided (\texttt{src/scenario\_generation.py}).
+The in-sample scenarios come from seed 1 and are nested, so the first $N$ scenarios of a draw of ten are exactly a draw of $N$, while the 100 out-of-sample scenarios come from seed 1001 and are the same for every model compared.
+Because the members' draws are independent they partly cancel, and the community's daily reference energy only ranges from 248 to 275~kWh over the out-of-sample set, around a mean of 260.2~kWh.
+This mean lies above the 258.7~kWh of the expected scenario $\theta=1$, since $\varphi_t^{\theta}$ is convex in $\theta$: a manager that plans with the expected parameters slightly underestimates the expected demand of its members.
+
+\subsection{Models}
+\subsubsection{Stochastic pricing problem}
+The prices $x$ remain the only decision of the manager and are now a first-stage decision, common to all scenarios, whereas the response $y_{i,s}$ of every member, the exchange at the meter and the payments become second-stage quantities indexed by the scenario.
+In scenario $s$ member $i$ solves $\mathcal{F}_{i,s}(x)$, which is problem~\eqref{eq:DP_member} with $\mathcal{X}_{i,s}$ in place of $\mathcal{X}_i$, and we write $J_s=D_s+\sum_iK_{i,s}$ for the community cost of the scenario and $\Phi_{i,s}=\Pi_{i,s}+K_{i,s}$ for the cost of member $i$.
+The manager has no recourse of its own: once the prices are posted, the members decide and the meter simply follows.
+The risk-neutral base model $\mathcal{SDP}^{E}$ is
+\begin{subequations}\label{eq:SDP}
+\begin{align}
+\min_{x,\ (y_{i,s}),\ (P_{\cdot,s})}\quad & \sum_{s\in\mathcal{S}}\pi_sJ_s \label{eq:SDP_obj}\\
+\text{s.t.}\quad & \text{\eqref{eq:C_bal}, \eqref{eq:C_cap}, the binaries $u_{t,s},z_{t,s}$ and } y_{i,s}\in\arg\min\mathcal{F}_{i,s}(x) && \forall i,\ \forall s, \label{eq:SDP_second}\\
+& \textstyle\sum_{s}\pi_s\Big(\sum_{i}\big(\Phi_{i,s}-K_{i,s}\big)-D_s\Big)=0, \label{eq:SDP_BB}
+\end{align}
+\end{subequations}
+where every lower level in~\eqref{eq:SDP_second} is replaced by its KKT conditions exactly as in Question~2, so that the reformulation, the big-M constants and the strong-duality expression of the payments are reused scenario by scenario.
+This works because $\theta_{i,s}$ only enters the right-hand sides of the member's problem (its reference, its bounds and its daily minimum): the stationarity conditions keep their form, the dual objective $\Phi_{i,s}$ stays linear, and the model remains a mixed-integer linear program.
+
+Requiring budget balance~\eqref{eq:SDP_BB} in expectation reflects how a manager that settles every day can carry a surplus from one day to cover a deficit on another, so that it only needs to break even on average.
+Individual rationality, on the other hand, is not imposed but measured: Question~2 showed that no uniform price meets it even without uncertainty, the same five stiff members blocking it, so its violation is structural rather than caused by the uncertainty.
+Keeping it in the model with the penalty $\rho=10^3$ of Question~2, as we did in a first pilot run, made this penalty dominate the objective, so that every variant mainly minimized the violation and the differences in how they treat the cost and the cap were lost.
+We therefore report in every scenario the violation $\sum_i\max(0,\Phi_{i,s}-J^{\mathcal{R}}_{i,s})$, with the benchmark $J^{\mathcal{R}}_{i,s}$ computed on that scenario because what a member would pay without contract also depends on its preferences that day, and we add the valid inequality $J_s\geq J^{\mathcal{C}}_s$ in every scenario, where $J^{\mathcal{C}}_s$ is the cost of the central dispatch on scenario $s$, which tightens the relaxation without cutting off any feasible price.
+
+\subsubsection{Variants}
+The base model protects the manager only on average, so it accepts a few expensive scenarios or days in deficit if they are compensated by cheap ones.
+The three variants each address one of these risks: a high cost, which in our setting mostly comes from the penalty of 10~DKK/kWh, exceeding the cap, which is what the DSO pays the community to avoid, and a budget deficit, which the manager has to cover itself.
+
+\paragraph{Risk-averse objective, $\mathcal{SDP}^{\mathrm{CVaR}}$.}
+The objective~\eqref{eq:SDP_obj} weighs the expected cost against its conditional value-at-risk, written as in the lecture:
+\begin{equation}\label{eq:SDP_CVaR}
+\begin{gathered}
+(1-w)\sum_s\pi_sJ_s+w\,\mathrm{CVaR}_{a}(J_s),\\
+\mathrm{CVaR}_{a}(J_s)=\eta+\frac{1}{1-a}\sum_s\pi_s\,\delta_s,\qquad \delta_s\geq J_s-\eta,\quad \delta_s\geq0,
+\end{gathered}
+\end{equation}
+which adds $N+1$ continuous variables and keeps the problem linear.
+We use $a=0.9$ and $w=0.5$, so the manager weighs the mean cost and the mean of its worst 10\,\% of days equally; with the three scenarios we can afford this tail is the worst scenario.
+
+\paragraph{Chance-constrained cap, $\mathcal{SDP}^{\mathrm{CC}}$.}
+The cap becomes a constraint that may only be violated in scenarios of total probability at most $\varepsilon$, jointly over the hours of the day:
+\begin{equation}\label{eq:SDP_CC}
+\zeta_s=0\ \Rightarrow\ \sum_{t}P^{\mathrm{exc}}_{t,s}\leq0\qquad\forall s\in\mathcal{S},\qquad \sum_s\pi_s\zeta_s\leq\varepsilon,\qquad \zeta_s\in\{0,1\}.
+\end{equation}
+We write the implication as an indicator constraint, which spares us choosing another big-M, and the soft cap with its penalty stays in every scenario that is given up.
+The contract already prices the exceedance at $\alpha^{\mathrm{DSO}}$, which $\mathcal{SDP}^{E}$ pays in expectation, so a chance-constrained cap is a protection the manager adds on its own, for instance against a DSO that would end the contract after repeated violations.
+The joint form matches that view, in which a day is either within the contract or not, and with $\varepsilon=0$ the model enforces the cap in every sampled scenario, which can be infeasible if even $\mathcal{C}$ exceeds the cap in one of them.
+The sample approximation only guarantees the violation level in sample, and the classical bounds of the scenario approach, which relate $N$ and $\varepsilon$ to the probability of violation on new scenarios, require a convex problem, which ours is not; whether the target $\varepsilon$ also holds out of sample is therefore an empirical question, to which Section~\ref{sec:q3_compare} gives a sobering answer.
+
+\paragraph{No deficit in any scenario, $\mathcal{SDP}^{\mathrm{noDef}}$.}
+Budget balance in expectation is replaced by $\sum_i\big(\Phi_{i,s}-K_{i,s}\big)\geq D_s$ in every scenario, so that the payments collected cover the DSO bill whatever the members turn out to want.
+An equality in every scenario would ask one price vector to balance the budget exactly on every day, which it generally cannot, so the manager may now keep a surplus, and the binaries $u_{t,s},z_{t,s}$ are no longer needed since wasting money at the meter only makes the constraint harder to meet.
+Because the welfare objective does not see this surplus, which is a transfer from the members, we add $10^{-3}\sum_s\pi_sB_s$ to the objective, so that among equally cheap prices the manager collects no more than it needs.
+To vary how strongly the budget is protected, we finally require a safety margin $B_s\geq m$ in every in-sample scenario, which gives the variant $\mathcal{SDP}^{\mathrm{noDef}}_m$ used in Section~\ref{sec:q3_sweep}.
+
+\paragraph{Deterministic baseline, $\mathcal{DP}$.}
+The baseline is~\eqref{eq:SDP} with the single scenario $\theta=1$, which is the variant $\mathcal{DP}^{\mathrm{BB}}$ of Question~2, and every stochastic model is warm-started from its prices.
+
+\subsubsection{Problem class and size}
+Every variant is a mixed-integer linear program: the KKT systems contribute the same complementarity binaries as in Question~2, now once per scenario, and $\mathcal{SDP}^{\mathrm{CC}}$ adds one binary per scenario.
+Its size grows linearly with $N$ and depends on the members through their assets, since each member adds the variables and binaries of its own KKT system (Table~\ref{tab:SDP_size}).
+With the sixteen members of the base case, the model has $24+10\,340\,N$ variables, of which $3\,000\,N$ are binary, and $1+10\,365\,N$ constraints, which gives about $103\,000$ variables and $30\,000$ binaries for $N=10$.
+The first stage only holds the 24 prices, so the difficulty comes entirely from replicating the members' KKT systems, which is the price of modelling how each member would react in each scenario.
+
+\begin{table}[htbp]
+\centering
+\caption{Size of $\mathcal{SDP}$: what one member adds per scenario (its KKT system and the big-M binaries), by asset class, and the whole model (\texttt{python main.py --q3 validate}).}
+\label{tab:SDP_size}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & Variables & Binaries & Constraints\\
+\midrule
+Member without assets (load only) & 363 & 97 & 363\\
+Member with PV & 453 & 127 & 453\\
+Member with a battery & 822 & 242 & 822\\
+Member with PV and a battery & 912 & 272 & 912\\
+Meter and payments, per scenario & 140 & 48 & 165\\
+\midrule
+Whole model, base case, $N$ scenarios & $24+10\,340N$ & $3\,000N$ & $1+10\,365N$\\
+\quad $\mathcal{SDP}^{\mathrm{CVaR}}$ adds & $N+1$ & -- & $N$\\
+\quad $\mathcal{SDP}^{\mathrm{CC}}$ adds & $2N$ & $N$ & $N+1$, and $N$ indicators\\
+\quad $\mathcal{SDP}^{\mathrm{noDef}}$ removes & $48N$ & $48N$ & $95N+1$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation protocol and metrics}\label{sec:q3_protocol}
+Every model is evaluated in the same way, so that the comparison only reflects the prices it posts.
+We fix its prices and let every member solve its own linear program $\mathcal{F}_{i,s}(x)$ in each scenario, first on the $N$ in-sample scenarios and then on the 100 out-of-sample ones.
+Because a member's best response is a set, we keep the same optimistic convention as the single-level model and pick, among the members' optimal responses, the one that is cheapest for the community, which is one linear program per scenario.
+Comparing the metrics that a model targets in its own MILP with those it achieves in sample and out of sample then separates the effect of the uncertainty from the optimism of planning on few scenarios.
+A model that stops at its time limit still provides feasible prices, which we evaluate like any other while reporting its status and gap.
+The comparison, the protection study and the study of the conditions all use the same $N=3$ in-sample scenarios, which is the largest sample on which every model reaches a gap of about 0.1\,\% within five minutes (Section~\ref{sec:q3_N}).
+
+Table~\ref{tab:SDP_metrics} lists the metrics, which keep the definitions and sign conventions of Questions~1 and~2 and are reported as distributions over the scenarios rather than as means alone.
+
+\begin{table}[htbp]
+\centering
+\caption{Metrics of Question 3, computed per scenario (one day) and summarized over the in-sample and out-of-sample sets.}
+\label{tab:SDP_metrics}
+\small
+\begin{tabularx}{\textwidth}{@{}lXll@{}}
+\toprule
+Metric & Definition & Unit & Point of view\\
+\midrule
+Cost & $J_s$ and its parts (energy, tariffs, penalty, disutility, PV): mean, 95\,\% quantile and $\mathrm{CVaR}_{0.9}$ & DKK/day & community\\
+Value of the stochastic solution & $\mathrm{VSS}=\mathbb{E}_{\mathrm{out}}[J_s(x^{\mathcal{DP}})]-\mathbb{E}_{\mathrm{out}}[J_s(x)]$, positive when modelling the uncertainty pays off & DKK/day & community\\
+Budget deficit & share of scenarios with $B_s<0$, and mean of $\max(0,-B_s)$ & --, DKK/day & manager\\
+IR violation & share of scenarios in which a member is worse off than in $\mathcal{R}$, and mean of $\sum_i\max(0,\Phi_{i,s}-J^{\mathcal{R}}_{i,s})$ (measured, not imposed) & --, DKK/day & members\\
+Cap exceedance & share of scenarios with $X_s>0$, and mean of $X_s$ & --, kWh & DSO\\
+Solution time & wall-clock time, status and optimality gap of the MILP & s & --\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Validation}
+We validate the model in three steps (\texttt{python main.py --q3 validate}).
+With the single scenario $\theta=1$, $\mathcal{SDP}$ reproduces $\mathcal{DP}$ of Question~2 exactly, with 372.1624~DKK for the contract only and 372.1842~DKK with budget balance.
+With three identical scenarios at $\theta=1$ the expected cost of the contract-only model equals $J^{\mathcal{C}}=372.1624$~DKK, and when $\theta$ is concentrated within $\pm5\cdot10^{-4}$ of one ($\kappa=10^6$) it moves to 372.1573~DKK, so replicating the lower levels introduces no error and a small uncertainty only causes a small change.
+With two different scenarios, the strong-duality and complementarity residuals stay below $3\cdot10^{-6}$~DKK, re-solving every member's linear program at the posted prices gives back the cost the manager anticipated, and re-evaluating the prices with the protocol above never costs more than the MILP planned, as the optimistic convention requires.
+
+
+% ---------------------------------------------------------------------------------------------------
+\subsection{Deterministic prices under uncertainty}\label{sec:q3_exposure}
+% Command: python main.py --q3 exposure
+Before planning with scenarios, we evaluate the prices of $\mathcal{DP}$, which balance the budget exactly in the expected scenario, on the 100 out-of-sample scenarios (Figure~\ref{fig:q3_exposure}).
+The guarantee that breaks is the budget: the manager runs a deficit on 94\,\% of the days, of 3.7~DKK on average and up to 41.7~DKK, while the cap is exceeded on 55\,\% of them, so that the expected penalty grows from zero to 3.2~DKK and the expected cost from 372.2 to 378.9~DKK.
+As we expected, the deficit and the exceedance grow with the community's reference energy, since every extra kWh imported in a capped hour is billed by the DSO at the discounted import price, and above the cap at the penalty as well, while the members only pay $x_t$ for it.
+What we did not expect is that 85\,\% of the days with less demand than the expected scenario also end in a deficit.
+The reason is the indifference of Section~\ref{sec:q2_indifference}, where even at fixed preferences the members could import 11.5~kWh above the cap without losing anything: $\mathcal{DP}$ only balances its budget because the optimistic model breaks the members' ties in the manager's favour, and as soon as the preferences move these ties no longer fall on the side the budget needs, so that together with the convexity of Section~\ref{sec:q3_scenarios} a deficit becomes the rule rather than the exception.
+The dual prices $\lambda_t$ of $\mathcal{C}$ never cause a deficit, but only because they collect a surplus of 157~DKK a day, which leaves 12.6 members worse off than without contract against 7.1 under $\mathcal{DP}$, so that neither deterministic price protects the manager and the members at the same time.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/Q3/q3_exposure.png}
+\caption{Prices of $\mathcal{DP}$ on the 100 out-of-sample scenarios: manager's budget $B_s$, IR violation and energy above the cap against the community's daily reference energy; the expected scenario $\theta=1$ is shaded.}
+\label{fig:q3_exposure}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------------
+\subsection{Comparison of the models}\label{sec:q3_compare}
+% Command: python main.py --q3 compare --n 3 --time-limit 300
+Table~\ref{tab:q3_compare} and Figure~\ref{fig:q3_compare} compare the models on the same three in-sample and 100 out-of-sample scenarios.
+Every stochastic model reaches practically the same in-sample cost of 367.8~DKK, below the 368.1~DKK of the deterministic prices on the same scenarios, and every model costs about 9~DKK more out of sample, a gap that mostly reflects the sample itself, whose three scenarios demand 257~kWh on average against 260~kWh out of sample.
+Modelling the uncertainty pays off in every respect that the manager and the DSO care about: $\mathcal{SDP}^{E}$ reduces the days in deficit from 94 to 25\,\% and the days above the cap from 55 to 6\,\%, and it lowers the expected cost by 1.9~DKK, which is its value of the stochastic solution.
+$\mathcal{SDP}^{\mathrm{CVaR}}$ has the same in-sample cost, since with three scenarios the cheapest prices also make the worst scenario cheapest, but out of sample it removes most of the tail, with a $\mathrm{CVaR}_{0.9}$ of 403.1 instead of 410.8~DKK and a worst day of 419.8 instead of 451.0~DKK, while the deficits shrink to 20\,\% of the days and to at most 6.4~DKK, so that at this sample size risk aversion comes at no expected cost.
+
+$\mathcal{SDP}^{\mathrm{CC}}$ coincides with $\mathcal{SDP}^{E}$, because the risk-neutral prices already keep all three in-sample scenarios below the cap: the chance constraint cannot bind for any $\varepsilon$, and since its feasible set lies inside that of $\mathcal{SDP}^{E}$ with the same objective, the solution of $\mathcal{SDP}^{E}$ is also optimal for it, even though the solver did not find a feasible point from scratch within its time limit.
+$\mathcal{SDP}^{\mathrm{noDef}}$ removes the deficits in and out of sample, but only by collecting about 40~DKK a day more than it pays the DSO, which raises the IR violation from 87 to 101~DKK and lets the cap be exceeded on 27\,\% of the days, so that the guarantee is paid by the members and does not help the DSO.
+By construction, only $\mathcal{SDP}^{\mathrm{CC}}$ is ordered against $\mathcal{SDP}^{E}$ in sample: its feasible set is nested in that of $\mathcal{SDP}^{E}$ under the same objective, so it cannot cost less.
+$\mathcal{SDP}^{\mathrm{CVaR}}$ optimizes another objective and $\mathcal{SDP}^{\mathrm{noDef}}$ replaces one equality by $N$ inequalities, so for them a higher in-sample cost was a prediction, and it is not confirmed: with three scenarios the cheapest prices already satisfy the cap and minimize the tail, and the models only differ out of sample.
+These differences should not be over-read, though, because the in-sample cost does not identify the prices: the prices that $\mathcal{SDP}^{\mathrm{CC}}$ returned with $\varepsilon=1/3$ have the same in-sample cost and no exceedance in sample, yet they cost 387.2~DKK out of sample and exceed the cap on 30\,\% of the days.
+
+\begin{table}[htbp]
+\centering
+\caption{Models on $N=3$ in-sample and 100 out-of-sample scenarios (\texttt{python main.py --q3 compare --n 3 --time-limit 300} and \texttt{--q3 sweep --n 3 --time-limit 300}). Costs, budget $\mathbb{E}[B_s]$ and IR violation in DKK; $P$ is the share of out-of-sample scenarios with a deficit or a cap exceedance; time limit 300~s.}
+\label{tab:q3_compare}
+\small
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{1}{c}{In sample} & \multicolumn{7}{c}{Out of sample} & \\
+\cmidrule(lr){2-2}\cmidrule(lr){3-9}
+Model & $\mathbb{E}[J_s]$ & $\mathbb{E}[J_s]$ & $\mathrm{CVaR}_{0.9}$ & max & $P(B_s<0)$ & $\mathbb{E}[B_s]$ & $P(X_s>0)$ & IR viol. & Gap\\
+\midrule
+$\mathcal{DP}$ & 368.1 & 378.9 & 416.5 & 453.0 & 0.94 & $-3.7$ & 0.55 & 83.2 & opt.\\
+$\mathcal{SDP}^{E}$ ($=\mathcal{SDP}^{\mathrm{CC}}$) & 367.8 & 377.0 & 410.8 & 451.0 & 0.25 & $-0.9$ & 0.06 & 87.3 & 0.11\,\%\\
+$\mathcal{SDP}^{\mathrm{CVaR}}$ & 367.8 & 376.2 & 403.1 & 419.8 & 0.20 & 0.0 & 0.02 & 86.1 & 0.06\,\%\\
+$\mathcal{SDP}^{\mathrm{noDef}}$ & 367.8 & 377.0 & 408.3 & 425.5 & 0.00 & 39.9 & 0.27 & 101.1 & 0.12\,\%\\
+$\mathcal{SDP}^{\mathrm{noDef}}_{m=40}$ & 367.8 & 376.1 & 402.6 & 416.3 & 0.00 & 42.3 & 0.03 & 103.8 & 0.11\,\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/Q3/q3_compare.png}
+\caption{Out-of-sample distribution of the community cost (box: median and quartiles, whiskers: 5 and 95\,\%) with the in-sample and out-of-sample means (left), and the share of scenarios with a budget deficit, an IR violation and a cap exceedance, out of sample (bars) and in sample (marks) (right).}
+\label{fig:q3_compare}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------------
+\subsection{Number of scenarios}\label{sec:q3_N}
+% Command: python main.py --q3 nstudy
+We solve $\mathcal{SDP}^{E}$ on the first $N\in\{1,2,3,5,10\}$ scenarios of one nested draw and evaluate every solution on the same 100 out-of-sample scenarios (Figure~\ref{fig:q3_nstudy}), with a time limit of 900~s.
+The size grows from 10\,364 variables and 3\,000 binaries for $N=1$ to 103\,424 variables and 30\,000 binaries for $N=10$, but the solution time grows much faster: one scenario is solved to optimality in 12~s, two and three scenarios end at the time limit with gaps of 0.02 and 0.11\,\%, and five and ten scenarios with gaps of 4.9 and 7.7\,\%.
+The last two are poor incumbents rather than a property of the model, since they cost more out of sample than the deterministic prices and exceed the cap on 76\,\% of the days, which is why the other studies use $N=3$.
+Within the range we can solve, the share of out-of-sample days in deficit falls steadily, from 90\,\% with one scenario to 63\,\% with two and 25\,\% with three, and keeps falling to 2 and 0\,\% even with the poor incumbents, because budget balance in expectation over more scenarios is a better estimate of the expected budget.
+The cost converges less clearly than we expected, since the in-sample cost mostly depends on which scenarios happen to be drawn, so that it underestimates the out-of-sample cost by 2 to 9~DKK for $N\leq3$ without a clear trend.
+More scenarios would clearly help the manager, but only with a decomposition or a smarter reformulation, because the replicated KKT systems make every additional scenario far more expensive than the previous one.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/Q3/q3_nstudy.png}
+\caption{$\mathcal{SDP}^{E}$ against the number of in-sample scenarios: expected cost in and out of sample (left), share of out-of-sample scenarios with a deficit or a cap exceedance and share of in-sample scenarios with a deficit (middle), and solution time, hollow where the MILP stopped at its time limit, with its gap (right). Dashed: $\mathcal{DP}$.}
+\label{fig:q3_nstudy}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------------
+\subsection{Level of protection of the budget}\label{sec:q3_sweep}
+% Command: python main.py --q3 sweep --n 3 --time-limit 300
+Since the budget is the guarantee that the uncertainty breaks, we study how its protection trades off against what the members pay, moving from $\mathcal{SDP}^{E}$, which balances it in expectation, to $\mathcal{SDP}^{\mathrm{noDef}}_m$, which requires a surplus of at least $m$ in every in-sample scenario, for $m$ from 40 down to 0~DKK.
+Because the welfare objective ignores the surplus, each margin is solved in two stages: the MILP is solved once at $m=40$, starting from $\lambda_t$, which keeps a large surplus in every scenario, and with its response pattern fixed the model becomes a linear program, which then minimizes the expected surplus exactly for every value of $m$.
+
+The protection turns out to come in one piece.
+For every margin below 40~DKK the linear program returns the same prices, because with the response pattern of the protected solution the surplus cannot fall below 42.3~DKK, and $\mathcal{SDP}^{\mathrm{noDef}}$, solved independently from the prices of $\mathcal{SDP}^{E}$, ends at a similar 40.9~DKK.
+Removing the in-sample deficit of $\mathcal{SDP}^{E}$, which only occurs in one of the three scenarios and is at most 1.6~DKK, therefore requires collecting about 41~DKK a day from the members, since one price per hour can only raise the payments of every member at once.
+The gain carries over out of sample, where no day ends in deficit any more, but it avoids an expected deficit of only 1.3~DKK at the price of an expected surplus of 42.3~DKK and an IR violation that grows from 87 to 104~DKK (Table~\ref{tab:q3_compare}), while the expected cost even falls slightly, since the surplus is a transfer and the protected prices happen to exceed the cap less often.
+At this sample size the chance-constrained version with $\varepsilon=1/3$ coincides with $\mathcal{SDP}^{E}$, since one deficit in three scenarios is exactly what it already allows, so that between budget balance on average and a guarantee on every day there is no cheaper intermediate step.
+
+% ---------------------------------------------------------------------------------------------------
+\subsection{Penalty and level of uncertainty}\label{sec:q3_conditions}
+% Command: python main.py --q3 conditions --n 3 --time-limit 300
+To ground the recommendation, Table~\ref{tab:q3_conditions} compares $\mathcal{DP}$ and $\mathcal{SDP}^{E}$ for a penalty of 10 and 2~DKK/kWh and for $\theta$ in $[0.8,1.2]$ and $[0.9,1.1]$, on the same seeds.
+Modelling the uncertainty only pays off in the base case, with a high penalty and wide uncertainty, where the value of the stochastic solution is 1.9~DKK; with narrow uncertainty $\mathcal{SDP}^{E}$ returns the deterministic prices, and with a penalty of 2~DKK/kWh both models give practically the same prices, which exceed the cap on every day.
+The latter is a property of the contract rather than of the models: with a low penalty, moving the stiffest loads costs the community more than paying for the exceedance, and the price bound of Section~\ref{sec:q2_models}, $\overline{x}_t=\max_s\tilde{p}^{\mathrm{imp}}_s+\alpha^{\mathrm{DSO}}=4.6$~DKK/kWh, lies below the 5.41~DKK/kWh needed to move the L4 loads in hour 11, so that $\mathcal{SDP}^{\mathrm{CC}}$ finds no prices at all, whereas with $\alpha^{\mathrm{DSO}}=10$ it coincides with $\mathcal{SDP}^{E}$ as in Section~\ref{sec:q3_compare}.
+This confirms our hypothesis on the uncertainty, and shows that a low penalty makes the question of protecting the cap irrelevant, because the community then simply pays it.
+
+\begin{table}[htbp]
+\centering
+\caption{Penalty and level of uncertainty, $N=3$, out of sample: expected cost, value of the stochastic solution of $\mathcal{SDP}^{E}$, and share of days with a deficit or a cap exceedance under $\mathcal{DP}$ / $\mathcal{SDP}^{E}$.}
+\label{tab:q3_conditions}
+\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+$\alpha^{\mathrm{DSO}}$ [DKK/kWh] & $\theta$ & $\mathbb{E}[J_s]$ of $\mathcal{DP}$ & VSS of $\mathcal{SDP}^{E}$ & $P(B_s<0)$ & $P(X_s>0)$\\
+\midrule
+10 & $[0.8,1.2]$ & 378.9 & 1.9 & 0.94 / 0.25 & 0.55 / 0.06\\
+10 & $[0.9,1.1]$ & 372.5 & 0.0 & 0.68 / 0.70 & 0.28 / 0.28\\
+2 & $[0.8,1.2]$ & 374.5 & 0.0 & 0.56 / 0.70 & 1.00 / 1.00\\
+2 & $[0.9,1.1]$ & 370.9 & $-0.1$ & 0.49 / 0.55 & 1.00 / 1.00\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------------------------------
+\subsection{Conclusions and recommendation}
+When the manager does not know exactly how much its members want to consume, the prices of Question~2 lose their main guarantee: because they balance the budget only on the members' ties, the manager ends almost every day in deficit, and the cap is exceeded on more than half of them.
+Planning with only three scenarios already repairs most of this at no expected cost, and among the stochastic models $\mathcal{SDP}^{\mathrm{CVaR}}$ gives the best result out of sample, with the lowest tail, deficits on a fifth of the days and of at most 6.4~DKK, and the cap exceeded on 2\,\% of them.
+
+We therefore recommend that the manager posts the prices of $\mathcal{SDP}^{\mathrm{CVaR}}$ whenever the penalty is high and the members' preferences are uncertain, keeps budget balance in expectation, and covers the remaining small deficits from a reserve fund rather than guaranteeing the budget on every day, since that guarantee costs the members about 40~DKK a day to avoid an expected deficit of about 1~DKK.
+A chance constraint on the cap is not needed at this sample size, because the risk-neutral prices already keep every sampled day below it.
+With narrow uncertainty the deterministic prices are as good as the stochastic ones and much cheaper to compute, and with a low penalty no price keeps the community below the cap, which is a message to the DSO more than to the manager: the penalty must exceed what it costs the stiffest members to move for the cap to hold.
+
+Two limits qualify these conclusions.
+The models cannot be solved beyond three to five scenarios within reasonable time, and equally cheap prices in sample can behave very differently out of sample, so that differences of about one DKK between the stochastic models are within what the choice of prices among the optimal ones can explain.
+Individual rationality, finally, remains violated under every uniform price, with or without uncertainty, so that the price discrimination recommended in Question~2 remains necessary, and it would now have to be designed with the same uncertainty about the members' preferences.

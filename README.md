@@ -63,9 +63,9 @@ python main.py --q1 base           # Q1: base-case comparison of R, I and C
 python main.py --q1 sweep          # Q1: sensitivity to the discount and the cap (620 points)
 python main.py --q1 settlement     # Q1: dual settlement of C, individual rationality, manager's budget
 python main.py --q2 validate       # Q2: DP^cap against C (MILP vs. the duals of C)
-python main.py --q2 steps          # Q2: cap -> + budget balance -> + individual rationality, fair split, benchmark RI (about 1 h)
-python main.py --q2 indifference   # Q2: indifferent member-hours at the prices of C
-python main.py --q2 sensitivity    # Q2: the three steps along the cap factor f (33 MILPs, up to 240 s each)
+python main.py --q2 steps          # Q2: cap -> + budget balance -> + individual rationality, fair split, benchmark RI, exposure to ties (about 1 h)
+python main.py --q2 indifference   # Q2: indifferent member-hours at the prices of C; import if the members break their ties against the manager
+python main.py --q2 sensitivity    # Q2: the three steps along the cap factor f, 3 runs x 33 MILPs of up to 240 s (about 2-3 h)
 python main.py --q2 discount       # Q2: the three steps along the tariff discount beta, 3 runs x 21 MILPs of up to 300 s (several hours)
 python main.py --q2 infeasibility  # Q2: phase-1 MILP that tries to prove one price cannot meet BB and IR (up to 2 h)
 python main.py --q3 validate       # Q3: SDP with theta = 1 is DP of Q2; limit case; exactness with N = 2; size against N
@@ -84,10 +84,17 @@ the same for every model (`src/q3.py`: `SEED_IN`, `SEED_OUT`, `N_OUT`); `--q3 sc
 which the other Q3 commands reuse (delete it to solve them again). A Q3 MILP that stops at its time limit is still
 feasible: its prices are evaluated like any other, and its status and gap are in the CSV (columns `status`, `gap`).
 Many Q2 MILPs stop at their time limit, and each run (Gurobi seed, number of threads) can return a different point.
-Every such point is feasible, so the best one is a valid upper bound: `--q2 discount` runs the discount study three
-times with seeds 0, 1 and 2 and `q2.best_of_runs` keeps the best point per value and variant (column `run` of
-`q2_sensitivity_discount.csv`); `q2_discount_table.csv` is the table of the report, with `*` on the values proven
-optimal. Solution times are those of a laptop (4 threads); the base-case tables of the report come from `--q2 steps`.
+Every such point is feasible, so the best one is a valid upper bound: `--q2 sensitivity` and `--q2 discount` run their
+study three times with seeds 0, 1 and 2, and `q2.best_of_runs` keeps the best point per value and variant (column `run`
+of `q2_sensitivity.csv` and `q2_sensitivity_discount.csv`); `q2_discount_table.csv` is the table of the report, with `*`
+on the values proven optimal. Solution times are those of a laptop (4 threads); the base-case tables of the report come
+from `--q2 steps`.
+
+Exposure to the members' ties (Q2). At fixed prices the members no longer interact, so `pricing.tie_readings` solves
+every member's own LP and then one LP over all members' optimal responses: the optimistic reading minimizes the
+community cost (it reproduces J^C at the dual prices of C), the adverse reading maximizes the import in the capped
+hours, jointly over the day. `--q2 indifference` reports both at the dual prices of C (q2_indifference_summary.json,
+next to the hour-by-hour bound), and `--q2 steps` for every price scheme of the report (q2_exposure.csv).
 
 ## 2. Repository structure
 

@@ -88,8 +88,7 @@ def main() -> None:
         elif args.q2 == "steps":
             q2.steps(com, RESULTS_DIR / args.community)
         elif args.q2 == "sensitivity":
-            table = q2.sensitivity(com, RESULTS_DIR / args.community)
-            q2.plot_sensitivity(table, RESULTS_DIR / args.community)
+            q2.sensitivity_runs(com, RESULTS_DIR / args.community, "cap")
         elif args.q2 == "discount":
             q2.discount_runs(com, RESULTS_DIR / args.community)
         elif args.q2 == "infeasibility":

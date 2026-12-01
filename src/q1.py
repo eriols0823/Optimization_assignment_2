@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from src.models import CommunityModel
+from src.plotstyle import COLOR, GREY, GRID, INK, LIGHT, RED, STYLE, TEXT_WIDTH_IN, save
 
 DISCOUNTS = np.round(np.arange(0.0, 0.951, 0.05), 2)     # beta^DSO in the sensitivity analysis
 CAP_FACTORS = np.round(np.arange(1.0, 4.001, 0.1), 2)    # f in cap = f * E^R / 24 (base case 1.3)
@@ -23,6 +24,38 @@ CAP_FACTORS = np.round(np.arange(1.0, 4.001, 0.1), 2)    # f in cap = f * E^R / 
 def _check(ok: bool, text: str) -> bool:
     print(f"  [{'PASS' if ok else 'FAIL'}] {text}")
     return bool(ok)
+
+
+def exceedance_range(com, tol: float = 1e-6) -> tuple[float, float]:
+    """Lowest and highest energy above the cap X^R (kWh) over ALL optimal schedules of R.
+
+    With a linear disutility a member's optimum is a set, so the members' costs are unique but their schedules, and
+    hence X^R, are not. Every member keeps its own optimal cost (within tol); the lowest X^R is then an LP, the
+    highest a small MILP (one binary per hour for max(0, import - cap))."""
+    import gurobipy as gp
+    from gurobipy import GRB
+    out = []
+    for sense in (GRB.MINIMIZE, GRB.MAXIMIZE):
+        mod = CommunityModel(com, "R")
+        R = mod.solve()
+        m = mod.gurobi
+        for cid, v in mod.variables.items():
+            cost = mod.p_imp @ v["q_imp"] - mod.p_exp @ v["q_exp"] + mod.own_cost[cid]
+            J = R.member_cost[cid]
+            m.addConstr(cost <= J + tol + 1e-7 * abs(J))
+        imp = sum(v["q_imp"] for v in mod.variables.values())
+        e = m.addMVar(mod.n_hours)
+        if sense == GRB.MINIMIZE:
+            m.addConstr(e >= imp - mod.cap)
+        else:
+            big = sum(mem.load_max_kWh + (mem.battery_max_charge_kW or 0) for mem in com.members)
+            z = m.addMVar(mod.n_hours, vtype=GRB.BINARY)
+            m.addConstr(e <= imp - mod.cap + big * (1 - z))
+            m.addConstr(e <= big * z)
+        m.setObjective(e.sum(), sense)
+        m.optimize()
+        out.append(float(m.ObjVal))
+    return out[0], out[1]
 
 
 def validate(com) -> bool:
@@ -40,15 +73,11 @@ def validate(com) -> bool:
                      f"daily import {R.feeder_import.sum():.2f} kWh (reference {ref['daily_import_kWh']})"))
     ok.append(_check(abs(R.peak - ref["peak_import_kW"]) < 0.01,
                      f"peak import {R.peak:.2f} kW (reference {ref['peak_import_kW']})"))
-    # R has tied optima: other solver methods return other schedules with the same cost
-    X = []
-    for method in (0, 1, 2):
-        mod = CommunityModel(com, "R")
-        mod.gurobi.Params.Method = method
-        X.append(mod.solve().exceedance)
-    ok.append(_check(min(X) - 0.05 <= ref["exceedance_kWh"] <= max(X) + 0.05,
-                     f"energy above the cap {min(X):.2f} to {max(X):.2f} kWh over tied optima "
-                     f"(reference {ref['exceedance_kWh']})"))
+    # R has tied optima (linear disutility): the cost is unique, the energy above the cap is not
+    X_low, X_high = exceedance_range(com)
+    ok.append(_check(X_low - 0.05 <= ref["exceedance_kWh"] <= X_high + 0.05,
+                     f"energy above the cap {X_low:.2f} to {X_high:.2f} kWh over all optimal schedules of R, "
+                     f"{R.exceedance:.2f} kWh in ours (reference {ref['exceedance_kWh']})"))
     if com.contract.net_import_in_R_kWh:
         net = {cid: max(0.0, s["q"].sum()) for cid, s in R.schedule.items()}
         dev = max(abs(net[cid] - v) for cid, v in com.contract.net_import_in_R_kWh.items())
@@ -222,8 +251,8 @@ def _print_sweep_summary(points: pd.DataFrame) -> None:
 
 
 def _plot_sweep(points: pd.DataFrame, out_dir: Path) -> None:
-    """Two separate figures, each saved as PNG and PDF:
-    q1_sweep_earnings     community earnings V^C over discount and cap, with the break-even lines of C and I
+    """Two separate figures, each saved as PNG and PDF, drawn at their size in the report (src/plotstyle.py):
+    q1_sweep_earnings     community gain V^C over discount and cap, with the break-even lines of C and I
     q1_sweep_flexibility  flexibility F^I and F^C for the DSO against the cap factor"""
     import matplotlib
     matplotlib.use("Agg")
@@ -234,47 +263,47 @@ def _plot_sweep(points: pd.DataFrame, out_dir: Path) -> None:
     V_C = points.pivot(index="f", columns="beta", values="V_C [DKK]")    # rows: cap factor, columns: discount
     V_I = points.pivot(index="f", columns="beta", values="V_I [DKK]")
     beta, f = V_C.columns.values, V_C.index.values
-    ink, blue, grey = "#0b0b0b", "#1c5cab", "#52514e"
-    base_marker = dict(marker="o", markersize=8, markerfacecolor="white", markeredgecolor=ink, linestyle="none")
+    base_marker = dict(marker="o", markersize=7, markerfacecolor="white", markeredgecolor=INK, linestyle="none")
 
-    # Figure 1: community earnings compared with R (red = loss, grey = 0, blue = gain)
-    fig, ax = plt.subplots(figsize=(7, 4.8), layout="constrained")
-    loss_gain = LinearSegmentedColormap.from_list("loss_gain", ["#b8322f", "#f0efec", blue])
-    norm = TwoSlopeNorm(vcenter=0.0, vmin=min(V_C.values.min(), -1e-3), vmax=max(V_C.values.max(), 1e-3))
-    mesh = ax.pcolormesh(beta, f, V_C.values, cmap=loss_gain, norm=norm, shading="nearest")
-    fig.colorbar(mesh, ax=ax, label=r"Community earnings $V^{\mathcal{C}}$ [DKK]")
-    handles = []
-    for values, style, label in ((V_C, "-", r"$\mathcal{C}$ breaks even with $\mathcal{R}$"),
-                                 (V_I, "--", r"$\mathcal{I}$ breaks even with $\mathcal{R}$")):
-        if values.values.min() < 0 < values.values.max():
-            ax.contour(beta, f, values.values, levels=[0.0], colors=ink, linewidths=1.5, linestyles=style)
-            handles.append(Line2D([], [], color=ink, linestyle=style, label=label))
-    ax.plot(0.75, 1.3, **base_marker)
-    handles.append(Line2D([], [], label="base case", **base_marker))
-    ax.set_xlabel(r"Tariff discount $\beta^{\mathrm{DSO}}$")
-    ax.set_ylabel(r"Cap factor $f$ (smaller is tighter)")
-    fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False, fontsize=9)
-    _save(fig, out_dir / "q1_sweep_earnings")
+    with plt.rc_context(STYLE):
+        # Figure 1: community gain against R (red = loss, light grey = 0, blue = gain), a diverging scale centred on 0
+        fig, ax = plt.subplots(figsize=(0.8 * TEXT_WIDTH_IN, 3.4), layout="constrained")
+        loss_gain = LinearSegmentedColormap.from_list("loss_gain", [RED, "#f0efec", COLOR["C"]])
+        norm = TwoSlopeNorm(vcenter=0.0, vmin=min(V_C.values.min(), -1e-3), vmax=max(V_C.values.max(), 1e-3))
+        mesh = ax.pcolormesh(beta, f, V_C.values, cmap=loss_gain, norm=norm, shading="nearest")
+        fig.colorbar(mesh, ax=ax, label=r"Community gain $V^{\mathcal{C}}$ [DKK/day]")
+        handles = []
+        for values, style, label in ((V_C, "-", r"$\mathcal{C}$ breaks even with $\mathcal{R}$"),
+                                     (V_I, "--", r"$\mathcal{I}$ breaks even with $\mathcal{R}$")):
+            if values.values.min() < 0 < values.values.max():
+                ax.contour(beta, f, values.values, levels=[0.0], colors=INK, linewidths=1.3, linestyles=style)
+                handles.append(Line2D([], [], color=INK, linestyle=style, label=label))
+        ax.plot(0.75, 1.3, **base_marker)
+        handles.append(Line2D([], [], label="base case", **base_marker))
+        ax.set_xlabel(r"Tariff discount $\beta^{\mathrm{DSO}}$")
+        ax.set_ylabel(r"Cap factor $f$ (smaller is tighter)")
+        fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
+        save(fig, out_dir / "q1_sweep_earnings")
 
-    # Figure 2: flexibility for the DSO, i.e. the energy above the cap that each contract removes
-    # (solid = C and dashed = I as in Figure 1)
-    fig, ax = plt.subplots(figsize=(6, 3.8), layout="constrained")
-    same = True
-    for m, color, style, label in (("C", blue, "-", r"Community contract $\mathcal{C}$"),
-                                   ("I", grey, "--", r"Individual contracts $\mathcal{I}$")):
-        flexibility = points.groupby("f")[f"F_{m} [kWh]"]
-        same = same and (flexibility.max() - flexibility.min()).max() < 0.01     # tied optima differ by ~0.001 kWh
-        ax.plot(f, flexibility.max(), color=color, linestyle=style, linewidth=2, label=label)
-        ax.plot(1.3, flexibility.max()[1.3], **base_marker)
-    ax.plot([], [], label="base case", **base_marker)
-    ax.set_xlabel(r"Cap factor $f$ (smaller is tighter)")
-    ax.set_ylabel(r"Flexibility $F^m$ [kWh]")
-    ax.set_ylim(bottom=0)
-    ax.grid(color="#e1e0dc", linewidth=0.8)
-    ax.legend(frameon=False, fontsize=9)
-    if same:
-        ax.set_title("The same for every discount", loc="left", fontsize=10, color=grey)
-    _save(fig, out_dir / "q1_sweep_flexibility")
+        # Figure 2: flexibility for the DSO, i.e. the energy above the cap that each contract removes
+        # (solid = C and dashed = I as in Figure 1)
+        fig, ax = plt.subplots(figsize=(0.7 * TEXT_WIDTH_IN, 2.6), layout="constrained")
+        same = True
+        for m, style, label in (("C", "-", r"Community contract $\mathcal{C}$"),
+                                ("I", "--", r"Individual contracts $\mathcal{I}$")):
+            flexibility = points.groupby("f")[f"F_{m} [kWh]"]
+            same = same and (flexibility.max() - flexibility.min()).max() < 0.01     # tied optima differ by ~0.001 kWh
+            ax.plot(f, flexibility.max(), color=COLOR[m], linestyle=style, linewidth=1.8, label=label)
+            ax.plot(1.3, flexibility.max()[1.3], **base_marker)
+        ax.plot([], [], label="base case", **base_marker)
+        ax.set_xlabel(r"Cap factor $f$ (smaller is tighter)")
+        ax.set_ylabel(r"Flexibility $F^m$ [kWh]")
+        ax.set_ylim(bottom=0)
+        ax.grid(color=GRID, linewidth=0.6)
+        ax.legend(frameon=False)
+        if same:
+            ax.set_title("The same for every discount", loc="left", fontsize=8.5, color=GREY)
+        save(fig, out_dir / "q1_sweep_flexibility")
     print(f"\nFigures and CSV saved to {out_dir}")
 
 
@@ -372,40 +401,33 @@ def _print_settlement(table: pd.DataFrame, hours: pd.DataFrame, R, C) -> None:
 
 
 def _plot_settlement(table: pd.DataFrame, out_dir: Path) -> None:
-    """q1_settlement: gain of every member against R in C and I (left) and the flexibility it provides (right)."""
+    """q1_settlement: gain of every member against R in C and I (left) and the flexibility it provides (right).
+    Drawn at its size in the report (0.85 of the text width, src/plotstyle.py)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    ink, blue, grey, light = "#0b0b0b", "#1c5cab", "#52514e", "#c9c8c4"
     rows = table.assign(order=table["asset"].map(ASSETS.index)).sort_values(["order", "load class"])
     y = rows["order"] * 5 + (rows["load class"] - 1)              # four rows per asset, one empty row between
-    fig, (left, right) = plt.subplots(1, 2, sharey=True, figsize=(7.5, 5.4), layout="constrained",
-                                      gridspec_kw={"width_ratios": [2, 1]})
-    left.axvline(0, color=ink, linewidth=0.8)
-    left.hlines(y, rows["V_I [DKK]"], rows["V_C [DKK]"], color=light, linewidth=2)
-    left.plot(rows["V_I [DKK]"], y, "o", markersize=7, markerfacecolor="white", markeredgecolor=grey)
-    left.plot(rows["V_C [DKK]"], y, "o", markersize=7, color=blue)
-    left.set_xlabel(r"Gain against $\mathcal{R}$, $V_i^m$ [DKK]")
-    right.barh(y, rows["F_C [kWh]"], height=0.6, color=blue)
-    right.set_xlabel(r"Flexibility provided $F_i^{\mathcal{C}}$ [kWh]")
-    left.set_yticks(y, rows["type"])
-    left.invert_yaxis()
-    for ax in (left, right):
-        ax.grid(axis="x", color="#e1e0dc", linewidth=0.8)
-        ax.set_axisbelow(True)
-    handles = [Line2D([], [], marker="o", linestyle="none", color=blue, label=r"Community contract $\mathcal{C}$"),
-               Line2D([], [], marker="o", linestyle="none", markerfacecolor="white", markeredgecolor=grey,
-                      label=r"Individual contracts $\mathcal{I}$")]
-    fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False, fontsize=9)
-    _save(fig, out_dir / "q1_settlement")
+    with plt.rc_context(STYLE):
+        fig, (left, right) = plt.subplots(1, 2, sharey=True, figsize=(0.85 * TEXT_WIDTH_IN, 4.4), layout="constrained",
+                                          gridspec_kw={"width_ratios": [2, 1]})
+        left.axvline(0, color=INK, linewidth=0.8)
+        left.hlines(y, rows["V_I [DKK]"], rows["V_C [DKK]"], color=LIGHT, linewidth=1.8)
+        left.plot(rows["V_I [DKK]"], y, "o", markersize=5.5, markerfacecolor="white", markeredgecolor=COLOR["I"])
+        left.plot(rows["V_C [DKK]"], y, "o", markersize=5.5, color=COLOR["C"])
+        left.set_xlabel(r"Gain against $\mathcal{R}$, $V_i^m$ [DKK/day]")
+        right.barh(y, rows["F_C [kWh]"], height=0.6, color=COLOR["C"])
+        right.set_xlabel(r"Flexibility $F_i^{\mathcal{C}}$ [kWh]")
+        left.set_yticks(y, rows["type"])
+        left.invert_yaxis()
+        for ax in (left, right):
+            ax.grid(axis="x", color=GRID, linewidth=0.6)
+            ax.set_axisbelow(True)
+        handles = [Line2D([], [], marker="o", linestyle="none", color=COLOR["C"], label=r"Community contract $\mathcal{C}$"),
+                   Line2D([], [], marker="o", linestyle="none", markerfacecolor="white", markeredgecolor=COLOR["I"],
+                          label=r"Individual contracts $\mathcal{I}$")]
+        fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
+        save(fig, out_dir / "q1_settlement")
     print(f"\nFigure and CSV files saved to {out_dir}")
-
-
-def _save(fig, path: Path) -> None:
-    """Save a figure as PNG (for viewing) and PDF (for the report), then close it."""
-    import matplotlib.pyplot as plt
-    for suffix in ("png", "pdf"):
-        fig.savefig(path.with_suffix(f".{suffix}"), dpi=200)
-    plt.close(fig)

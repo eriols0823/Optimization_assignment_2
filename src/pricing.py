@@ -96,6 +96,56 @@ def pessimistic_import(com, prices: dict[str, np.ndarray] | np.ndarray, groups: 
     return lo, hi, ranges
 
 
+def tie_readings(com, member_price: dict[str, np.ndarray], p_imp, p_exp, alpha: float, cap, hours=None,
+                 tol: float = 1e-6) -> dict[str, dict]:
+    """The community's outcome at fixed prices under two readings of the members' ties (all hours at once).
+
+    At fixed prices the members no longer interact, so their best responses form a product of sets. First every
+    member's own LP gives its optimal cost V_i; then one LP over all members keeps only schedules with
+    cost_i <= V_i + tol (+ 1e-7 |V_i|), i.e. responses each member would choose itself, and
+      optimistic  minimizes the community cost D + sum_i K_i (the reading of the single-level model);
+      adverse     maximizes the community's net import in `hours` (default: every hour), the LP proxy of the worst
+                  case for the manager. Unlike the hour-by-hour bound of pessimistic_import, this import is
+                  achievable jointly: the daily minimum and the battery link the hours.
+    The meter (import, export, exceedance, bill D) is then evaluated exactly from the resulting net consumption.
+    member_price: {consumer_id: 24 prices}. Returns {"optimistic": {...}, "adverse": {...}} with the energy above the
+    cap X (kWh), the hours above the cap, the penalty alpha X, the bill D, the own costs sum_i K_i and the community
+    cost J = D + sum_i K_i (DKK)."""
+    from src.models import add_member
+    T = len(com.energy_price)
+    cap = np.broadcast_to(np.asarray(cap, dtype=float), (T,))
+    p_imp, p_exp = np.asarray(p_imp, dtype=float), np.asarray(p_exp, dtype=float)
+    hours = np.arange(T) if hours is None else np.asarray(hours)
+    best = {m.consumer_id: best_response(m, member_price[m.consumer_id], T)["cost"] for m in com.members}
+    m = gp.Model("tie_readings", env=_env())
+    q, own = {}, {}
+    for mem in com.members:
+        cid = mem.consumer_id
+        variables, _, own[cid] = add_member(m, mem, T)
+        q[cid] = variables["q"]
+        m.addConstr(np.asarray(member_price[cid]) @ q[cid] + own[cid] <= best[cid] + tol + 1e-7 * abs(best[cid]))
+    net = sum(q.values())
+    P_imp, P_exp, P_exc = m.addMVar(T), m.addMVar(T), m.addMVar(T)
+    m.addConstr(P_imp - P_exp == net)
+    m.addConstr(P_imp - P_exc <= cap)
+    own_total = sum(own.values())
+    objectives = {"optimistic": (p_imp @ P_imp - p_exp @ P_exp + alpha * P_exc.sum() + own_total, GRB.MINIMIZE),
+                  "adverse": (gp.quicksum(net[int(t)] for t in hours), GRB.MAXIMIZE)}
+    out = {}
+    for name, (objective, sense) in objectives.items():
+        m.setObjective(objective, sense)
+        m.optimize()
+        n = sum(v.X for v in q.values())
+        imp, exp = np.maximum(n, 0.0), np.maximum(-n, 0.0)
+        exc = np.maximum(imp - cap, 0.0)
+        D = float(p_imp @ imp - p_exp @ exp + alpha * exc.sum())
+        K = float(own_total.getValue())
+        out[name] = {"above cap X [kWh]": float(exc.sum()), "hours above cap": int((exc > 1e-6).sum()),
+                     "penalty [DKK]": float(alpha * exc.sum()), "bill D [DKK]": D, "own costs [DKK]": K,
+                     "community cost J [DKK]": D + K, "net import [kWh]": n}
+    return out
+
+
 class _Complementarity:
     """Writes 0 <= a _|_ b >= 0 for lists of variables, as SOS1 pairs or with one binary and two big-M constants."""
 

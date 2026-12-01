@@ -248,12 +248,29 @@ lists the values and solver settings chosen by the group. They are set in the so
 2 & Big-M constants & Primal side from $\mathcal{X}_i$; dual side of the load and PV pairs from the KKT conditions (Appendix~\ref{app:kkt_member}); battery pairs $M^{\mathrm{D}}=50$~DKK/kWh, checked after every solve \\
 2 & Soft IR, refinement & $\rho=10^{3}$~DKK per DKK of violation; the fairness and regularization stages keep the welfare and the violation within $10^{-3}$~DKK \\
 2 & Solver & Gurobi~13, big-M binaries, \texttt{IntegralityFocus}=1, \texttt{MIPGap}=$10^{-6}$; MIP start at $\lambda_t$ (cap, budget balance) or at the prices of $\mathcal{DP}^{\mathrm{BB}}$ (uniform IR variants); 300~s per welfare MILP and 150~s per refinement stage on the base case \\
-2 & Sensitivity & Cap factor $f$ from 1.1 to 1.6 in steps of 0.1, then 2.0, 2.5, 3.0, 3.5 and 4.0, at 240~s per MILP; discount $\beta^{\mathrm{DSO}}$ of 0.4, 0.5, 0.6, 0.7, 0.75, 0.85 and 0.95 at 300~s, best of three runs; phase-1 problem 7\,200~s with \texttt{MIPFocus}=3 \\
+2 & Sensitivity & Cap factor $f$ from 1.1 to 1.6 in steps of 0.1, then 2.0, 2.5, 3.0, 3.5 and 4.0, at 240~s per MILP; discount $\beta^{\mathrm{DSO}}$ of 0.4, 0.5, 0.6, 0.7, 0.75, 0.85 and 0.95 at 300~s; both the best of three runs (Gurobi seeds 0, 1, 2); phase-1 problem 7\,200~s with \texttt{MIPFocus}=3 \\
+2 & Ties & Adverse reading: one LP over all members' optimal responses (cost within $10^{-6}$~DKK of each member's optimum) maximizing the import in the 18 capped hours of $\mathcal{C}$ \\
 \bottomrule
 \end{tabularx}
 \caption{Values and solver settings chosen by the group.}
 \label{tab:appendix}
 \end{table}
+
+\subsection*{Budget of the manager in $\mathcal{C}$ (Question 1)}\label{app:budget}
+With $\nu^{\mathrm{imp}}_t,\nu^{\mathrm{exp}}_t,\nu^{\mathrm{exc}}_t\ge0$ the multipliers of the
+non-negativity of $P^{\mathrm{imp}}_t,P^{\mathrm{exp}}_t,P^{\mathrm{exc}}_t$, the stationarity
+conditions of \eqref{eq:C} at the connection point are
+\begin{align*}
+\tilde{p}^{\mathrm{imp}}_t-\lambda_t+\gamma_t-\nu^{\mathrm{imp}}_t&=0, &
+-\tilde{p}^{\mathrm{exp}}_t+\lambda_t-\nu^{\mathrm{exp}}_t&=0, &
+\alpha^{\mathrm{DSO}}-\gamma_t-\nu^{\mathrm{exc}}_t&=0.
+\end{align*}
+Multiplying each by its variable, using $\nu\cdot P=0$ and summing over the hours gives
+$D=\sum_t\lambda_t\big(P^{\mathrm{imp}}_t-P^{\mathrm{exp}}_t\big)-\sum_t\gamma_t\big(P^{\mathrm{imp}}_t-P^{\mathrm{exc}}_t\big)$.
+Complementary slackness of the cap, $\gamma_t\big(P^{\mathrm{imp}}_t-P^{\mathrm{exc}}_t-\overline{P}^{\mathrm{DSO}}_t\big)=0$,
+turns the last sum into $\sum_t\gamma_t\overline{P}^{\mathrm{DSO}}_t$, and the balance \eqref{eq:C_bal}
+turns the first into the payments $\sum_i\Pi_i=\sum_t\lambda_t\sum_i q_{i,t}$. Hence
+$B=\sum_i\Pi_i-D=\sum_t\gamma_t\overline{P}^{\mathrm{DSO}}_t\ge0$.
 
 \input{sources/A_q2_kkt}
 

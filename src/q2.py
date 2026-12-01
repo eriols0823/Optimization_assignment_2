@@ -4,8 +4,10 @@
     python main.py --q2 steps         the three steps cap -> + budget balance -> + individual rationality, with the
                                       ways out of infeasibility (soft IR, price groups); CSV and figures in results/
     python main.py --q2 indifference  the member-hours where the best response at lambda^C is not unique, and the
-                                      import if every member broke its ties against the manager
-    python main.py --q2 sensitivity   the three steps along the tightness of the cap (CSV and figure in results/)
+                                      import if every member broke its ties against the manager (hour by hour, and
+                                      jointly over the day)
+    python main.py --q2 sensitivity   the three steps along the tightness of the cap, three runs combined (CSV and
+                                      figure in results/)
     python main.py --q2 discount      the three steps along the tariff discount beta, three runs combined (CSV, figure
                                       and the table of the report in results/)
     python main.py --q2 infeasibility try to prove that one price per hour cannot meet BB and IR (long run)
@@ -19,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from src.models import CommunityModel
-from src.pricing import PricingModel, best_response, pessimistic_import
+from src.pricing import PricingModel, best_response, pessimistic_import, tie_readings
 
 
 def _check(ok: bool, text: str) -> bool:
@@ -117,6 +119,8 @@ STEP_VARIANTS = [
      dict(fairness=True, regularize=True)),
 ]
 SENSITIVITY_VARIANTS = ("DP^BB", "DP^BB,IR,soft", "DP^BB,IR,asset")
+#: The price schemes whose exposure to the members' ties is measured in steps() (q2_exposure.csv).
+EXPOSURE_VARIANTS = ("DP^cap", "DP^BB,reg", "DP^BB,IR,soft", "DP^BB,IR,asset,fair,reg", "DP^BB,IR,member,fair,reg")
 
 
 def _meter_price(P_imp, P_exp, p_imp, p_exp) -> np.ndarray:
@@ -177,16 +181,32 @@ def steps(com, out_dir: Path, time_limit: float = 300, refine_time_limit: float 
                            **{f"{n} [{g}]": x for n, r in results.items() if r.feasible for g, x in r.prices.items()
                               if g == "all" or "asset" in n}})
     prices.index.name = "hour"
+
+    # exposure to the members' ties: the anticipated dispatch against the joint optimistic and adverse readings
+    capped = np.where(C.feeder_import >= C.cap - 1e-6)[0]
+    schemes = {"C (dual price)": {cid: C.price for cid in C_q},
+               **{n: r.member_price for n, r in results.items() if r.feasible and n in EXPOSURE_VARIANTS}}
+    exposure = {}
+    for n, member_price in schemes.items():
+        readings = tie_readings(com, member_price, meter.p_imp, meter.p_exp, meter.alpha, C.cap, hours=capped)
+        opt, adv = readings["optimistic"], readings["adverse"]
+        exposure[n] = {"X optimistic [kWh]": opt["above cap X [kWh]"], "X adverse [kWh]": adv["above cap X [kWh]"],
+                       "hours above cap, adverse": adv["hours above cap"], "penalty adverse [DKK]": adv["penalty [DKK]"],
+                       "extra community cost, adverse [DKK]": adv["community cost J [DKK]"] - opt["community cost J [DKK]"]}
+    exposure = pd.DataFrame(exposure).T
+    exposure.index.name = "prices"
+
     out_dir.mkdir(parents=True, exist_ok=True)
     table.round(4).to_csv(out_dir / "q2_steps.csv")
     members.round(3).to_csv(out_dir / "q2_members.csv")
     prices.round(4).to_csv(out_dir / "q2_prices.csv")
     congestion.round(3).to_csv(out_dir / "q2_congestion.csv")
+    exposure.round(3).to_csv(out_dir / "q2_exposure.csv")
     _plot_prices(prices, C, out_dir)
     _plot_members(com, members, out_dir)
     print("\nThree steps\n", table.round(3).to_string(), "\n\nGain of each member against R [DKK]\n",
           members.round(2).to_string(), "\n\nCongestion part of each payment [DKK]\n", congestion.round(2).to_string(),
-          sep="")
+          "\n\nExposure to the members' ties (joint readings over the day)\n", exposure.round(2).to_string(), sep="")
     print(f"\nSaved to {out_dir}")
     return table
 
@@ -252,17 +272,28 @@ def best_of_runs(tables: list[pd.DataFrame], key: str = "f", penalty: float = 1e
     return best.drop(columns="_score").sort_values([key, "variant"]).reset_index(drop=True)
 
 
+def sensitivity_runs(com, out_dir: Path, dimension: str = "cap", runs: int = 3, time_limit: float | None = None,
+                     threads: int | None = None) -> pd.DataFrame:
+    """A sensitivity study as in the report: `runs` runs of sensitivity() with Gurobi seeds 0, 1, ..., combined with
+    best_of_runs (every point found is feasible, so the best one is a valid upper bound). dimension='cap' sweeps the
+    cap factor (240 s per MILP), 'discount' the tariff discount (300 s). Saves every run
+    (q2_sensitivity[_discount]_run<k>.csv), the combined table (q2_sensitivity[_discount].csv, column 'run') and the
+    figure."""
+    values, key, limit, name = ((CAP_FACTORS, "f", 240, "q2_sensitivity") if dimension == "cap"
+                                else (DISCOUNTS, "beta", 300, "q2_sensitivity_discount"))
+    tables = [sensitivity(com, out_dir, values=values, dimension=dimension, time_limit=time_limit or limit,
+                          tag=f"_run{k}", threads=threads, seed=k) for k in range(runs)]
+    best = best_of_runs(tables, key=key)
+    best.round(4).to_csv(out_dir / f"{name}.csv", index=False)
+    plot_sensitivity(best, out_dir, key=key)
+    return best
+
+
 def discount_runs(com, out_dir: Path, runs: int = 3, time_limit: float = 300, threads: int | None = None) -> pd.DataFrame:
-    """The discount study of the report: `runs` runs of sensitivity(dimension='discount') with Gurobi seeds 0, 1, ...,
-    combined with best_of_runs. Saves every run (q2_sensitivity_discount_run<k>.csv), the combined table
-    (q2_sensitivity_discount.csv, with the column 'run'), the figure, and the table of the report
+    """The discount study of the report: sensitivity_runs(dimension='discount'), plus the table of the report
     (q2_discount_table.csv: V^C, rent of C, loss of DP^BB and the IR violation with one price and per asset class;
     a '*' marks a value proven optimal, the others are the best points found)."""
-    tables = [sensitivity(com, out_dir, values=DISCOUNTS, dimension="discount", time_limit=time_limit,
-                          tag=f"_run{k}", threads=threads, seed=k) for k in range(runs)]
-    best = best_of_runs(tables, key="beta")
-    best.round(4).to_csv(out_dir / "q2_sensitivity_discount.csv", index=False)
-    plot_sensitivity(best, out_dir, key="beta")
+    best = sensitivity_runs(com, out_dir, "discount", runs=runs, time_limit=time_limit, threads=threads)
 
     def cell(variant: str, column: str) -> dict:
         sub = best[best["variant"] == variant].set_index("beta")
@@ -300,15 +331,8 @@ def infeasibility(com, out_dir: Path, time_limit: float = 7200, threads: int | N
 
 
 # ----------------------------------------------------------------------------------------------------- figures
-INK, BLUE, RED, GREY, LIGHT = "#0b0b0b", "#1c5cab", "#b8322f", "#52514e", "#c9c8c4"
-
-
-def _save(fig, path: Path) -> None:
-    """Save a figure as PNG (for viewing) and PDF (for the report), then close it."""
-    import matplotlib.pyplot as plt
-    for suffix in ("png", "pdf"):
-        fig.savefig(path.with_suffix(f".{suffix}"), dpi=200)
-    plt.close(fig)
+from src.plotstyle import BLUE, COLOR, GREY, INK, LIGHT, RED, STYLE, TEXT_WIDTH_IN  # noqa: F401 (q3 imports some)
+from src.plotstyle import save as _save  # noqa: E402
 
 
 def _first(columns, *names):
@@ -318,93 +342,121 @@ def _first(columns, *names):
 
 def _plot_prices(prices: pd.DataFrame, C, out_dir: Path) -> None:
     """q2_prices: posted prices of the three steps against lambda^C and the discounted meter prices; capped hours shaded.
-    Uses the regularized budget-balance prices (closest to lambda^C among the optimal ones) when available."""
+    Uses the regularized budget-balance prices (closest to lambda^C among the optimal ones) when available.
+    Drawn at its size in the report (0.8 of the text width)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
     hours = prices.index.values
-    fig, ax = plt.subplots(figsize=(7.5, 3.4), layout="constrained")
-    for t in hours[C.feeder_import >= C.cap - 1e-6]:
-        ax.axvspan(t - 0.5, t + 0.5, color="#efeee9", lw=0)
-    ax.step(hours, prices["p_imp discounted"], where="mid", color=GREY, ls="--", lw=1, label=r"$\tilde p^{\mathrm{imp}}_t$")
-    ax.step(hours, prices["p_exp discounted"], where="mid", color=GREY, ls=":", lw=1, label=r"$\tilde p^{\mathrm{exp}}_t$")
-    ax.step(hours, prices["lambda^C"], where="mid", color=INK, lw=2.2,
-            label=r"$\lambda_t$ of $\mathcal{C}$ (optimal for $\mathcal{DP}^{\mathrm{cap}}$)")
-    bb = _first(prices.columns, "DP^BB,reg [all]", "DP^BB [all]")
-    for col, color, ls, label in ((bb, BLUE, (0, (4, 2)), r"$\mathcal{DP}^{\mathrm{BB}}$, prices closest to $\lambda_t$"),
-                                  ("DP^BB,IR,soft [all]", RED, "-", r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price")):
-        if col in prices:
-            ax.step(hours, prices[col], where="mid", color=color, ls=ls, lw=1.6, label=label)
-    ax.set_xlabel("Hour"); ax.set_ylabel("Price [DKK/kWh]"); ax.set_xlim(-0.5, 23.5)
-    ax.legend(frameon=False, fontsize=8, ncol=2, loc="upper left")
-    _save(fig, out_dir / "q2_prices")
+    with plt.rc_context(STYLE):
+        fig, ax = plt.subplots(figsize=(0.8 * TEXT_WIDTH_IN, 2.6), layout="constrained")
+        for t in hours[C.feeder_import >= C.cap - 1e-6]:
+            ax.axvspan(t - 0.5, t + 0.5, color="#efeee9", lw=0)
+        ax.step(hours, prices["p_imp discounted"], where="mid", color=GREY, ls="--", lw=0.9, label=r"$\tilde p^{\mathrm{imp}}_t$")
+        ax.step(hours, prices["p_exp discounted"], where="mid", color=GREY, ls=":", lw=0.9, label=r"$\tilde p^{\mathrm{exp}}_t$")
+        ax.step(hours, prices["lambda^C"], where="mid", color=COLOR["C"], lw=2,
+                label=r"$\lambda_t$ of $\mathcal{C}$ (optimal for $\mathcal{DP}^{\mathrm{cap}}$)")
+        bb = _first(prices.columns, "DP^BB,reg [all]", "DP^BB [all]")
+        for col, color, ls, label in ((bb, COLOR["DP^BB"], (0, (4, 2)), r"$\mathcal{DP}^{\mathrm{BB}}$, closest to $\lambda_t$"),
+                                      ("DP^BB,IR,soft [all]", COLOR["soft"], "-", r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price")):
+            if col in prices:
+                ax.step(hours, prices[col], where="mid", color=color, ls=ls, lw=1.4, label=label)
+        handles, labels = ax.get_legend_handles_labels()
+        handles.append(Patch(facecolor="#efeee9", edgecolor=LIGHT, label="hours at the cap in $\\mathcal{C}$"))
+        ax.set_xlabel("Hour"); ax.set_ylabel("Price [DKK/kWh]"); ax.set_xlim(-0.5, 23.5); ax.set_ylim(0, None)
+        ax.legend(handles=handles, frameon=False, ncol=2, loc="upper left")
+        _save(fig, out_dir / "q2_prices")
+
+
+#: Order of the members in every figure, as in Question 1: asset class (none, PV, battery, PV and battery), then slope.
+ASSET_ORDER = {"none": 0, "PV": 1, "B": 2, "PVB": 3}
+
+
+def _asset(member) -> str:
+    return ("PV" if member.has_pv else "") + ("B" if member.has_battery else "") or "none"
 
 
 def _plot_members(com, members: pd.DataFrame, out_dir: Path) -> None:
     """q2_members: gain of every member against R under the dual price of C and under the requirements of DP
-    (fair and regularized variants when available)."""
+    (fair and regularized variants when available). Drawn at its size in the report (0.7 of the text width)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    assets = {m.consumer_id: (2 if m.has_pv else 0) + (1 if m.has_battery else 0) for m in com.members}
+    assets = {m.consumer_id: ASSET_ORDER[_asset(m)] for m in com.members}
     slope = {m.consumer_id: m.slope_class for m in com.members}
     order = sorted(members.index, key=lambda c: (assets[c], slope[c]))
     y = np.array([assets[c] * 5 + slope[c] - 1 for c in order])
-    fig, ax = plt.subplots(figsize=(6.5, 5.4), layout="constrained")
-    ax.axvline(0, color=INK, lw=0.8)
-    series = [("C (dual price)", dict(marker="o", ls="none", mfc="white", mec=INK), r"$\mathcal{C}$ with the dual price"),
-              (_first(members.columns, "DP^BB,reg", "DP^BB"), dict(marker="s", ls="none", color=BLUE),
-               r"$\mathcal{DP}^{\mathrm{BB}}$, one price"),
-              ("DP^BB,IR,soft", dict(marker="D", ls="none", color=RED), r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price"),
-              (_first(members.columns, "DP^BB,IR,asset,fair,reg", "DP^BB,IR,asset", "DP^BB,IR,asset,soft"),
-               dict(marker="^", ls="none", color=GREY), r"$\mathcal{DP}^{\mathrm{BB,IR}}$, one price per asset class, fair split")]
-    for col, style, label in series:
-        if col in members:
-            ax.plot(members.loc[order, col], y, label=label, markersize=6, **style)
-    if "DP^BB,IR,member,fair,reg" in members:          # the fair split with one price per member is the same for all
-        ax.axvline(members["DP^BB,IR,member,fair,reg"].mean(), color=GREY, lw=1, ls=(0, (2, 2)),
-                   label=r"$\mathcal{DP}^{\mathrm{BB,IR}}$, one price per member, fair split")
-    ax.set_yticks(y, [f"{c} ({members.loc[c, 'type']})" for c in order], fontsize=8)
-    ax.invert_yaxis(); ax.grid(axis="x", color="#e1e0dc", lw=0.8); ax.set_axisbelow(True)
-    ax.set_xlabel(r"Gain against $\mathcal{R}$, $J^{\mathcal{R}}_i-J_i$ [DKK]")
-    fig.legend(frameon=False, fontsize=8, loc="outside lower center", ncol=2)
-    _save(fig, out_dir / "q2_members")
+    with plt.rc_context(STYLE):
+        fig, ax = plt.subplots(figsize=(0.7 * TEXT_WIDTH_IN, 4.6), layout="constrained")
+        ax.axvline(0, color=INK, lw=0.8)
+        series = [("C (dual price)", dict(marker="o", ls="none", color=COLOR["C"]), r"$\mathcal{C}$, dual price $\lambda_t$"),
+                  (_first(members.columns, "DP^BB,reg", "DP^BB"), dict(marker="s", ls="none", mfc="none", mec=COLOR["DP^BB"], mew=1.3, markersize=7),
+                   r"$\mathcal{DP}^{\mathrm{BB}}$, one price"),
+                  ("DP^BB,IR,soft", dict(marker="D", ls="none", color=COLOR["soft"]), r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price"),
+                  (_first(members.columns, "DP^BB,IR,asset,fair,reg", "DP^BB,IR,asset", "DP^BB,IR,asset,soft"),
+                   dict(marker="^", ls="none", color=COLOR["asset"]), r"$\mathcal{DP}^{\mathrm{BB,IR}}$, per asset class, fair")]
+        for col, style, label in series:
+            if col in members:
+                ax.plot(members.loc[order, col], y, label=label, **{"markersize": 5, **style})
+        if "DP^BB,IR,member,fair,reg" in members:          # the fair split with one price per member is the same for all
+            ax.axvline(members["DP^BB,IR,member,fair,reg"].mean(), color=COLOR["member"], lw=1.2, ls=(0, (2, 2)),
+                       label=r"$\mathcal{DP}^{\mathrm{BB,IR}}$, per member, fair")
+        ax.set_yticks(y, [members.loc[c, "type"] for c in order])
+        ax.invert_yaxis(); ax.grid(axis="x", color="#e1e0dc", lw=0.6); ax.set_axisbelow(True)
+        ax.set_xlabel(r"Gain against $\mathcal{R}$, $J^{\mathcal{R}}_i-J_i$ [DKK/day]")
+        fig.legend(frameon=False, loc="outside lower center", ncol=2)
+        _save(fig, out_dir / "q2_members")
 
 
 def plot_sensitivity(table: pd.DataFrame, out_dir: Path, key: str = "f") -> None:
     """q2_sensitivity (key='f') or q2_sensitivity_discount (key='beta'): along the contract term, the efficiency cost of
     the requirements (top) and the IR violation with one price per hour and with one price per asset class, next to the
-    congestion rent of C and the lower bound max(0, -V^C) that holds for any prices (bottom)."""
+    congestion rent of C and the lower bound max(0, -V^C) that holds for any prices (bottom). Where V^C < 0, no prices
+    can meet IR: that region is shaded. Drawn at its size in the report (0.7 of the text width)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     table = table.replace({"variant": {"DP^BB,IR,asset,soft": "DP^BB,IR,asset"}})   # name used by older runs
-    fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(6.5, 4.8), layout="constrained")
-    for name, color, marker, label in (("DP^BB", BLUE, "s", r"$\mathcal{DP}^{\mathrm{BB}}$"),
-                                       ("DP^BB,IR,soft", RED, "D", r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price"),
-                                       ("DP^BB,IR,asset", GREY, "o",
-                                        r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price per asset class")):
-        sub = table[table["variant"] == name].sort_values(key)
-        top.plot(sub[key], sub["loss vs C [DKK]"], marker=marker, color=color, label=label)
-        if name != "DP^BB":
-            bottom.plot(sub[key], sub["IR violation [DKK]"], marker=marker, color=color, label=label)
     rent = table.drop_duplicates(key).sort_values(key)
-    bottom.plot(rent[key], rent["rent of C [DKK]"] / 10, color=INK, ls=":", label=r"congestion rent of $\mathcal{C}$ / 10")
-    # summing IR over the members under budget balance: sum_i s_i >= J^DP - J^R >= -V^C, for any price scheme
-    bottom.plot(rent[key], np.maximum(0.0, -rent["V^C [DKK]"]), color=INK, ls="--", lw=1,
-                label=r"lower bound $\max(0,-V^{\mathcal{C}})$, any prices")
-    base = 1.3 if key == "f" else 0.75
-    for ax in (top, bottom):
-        ax.axvline(base, color=LIGHT, lw=6, zorder=0)
-        ax.grid(color="#e1e0dc", lw=0.8); ax.set_axisbelow(True)
-        if key == "f":
-            ax.set_xlim(1.05, 2.55)                # beyond f = 2.5 every curve stays at zero (see the CSV)
-    top.set_ylabel(r"Loss against $\mathcal{C}$ [DKK]")
-    bottom.set_ylabel("IR violation [DKK]")
-    bottom.set_xlabel(r"Cap factor $f$ (base case 1.3, shaded)" if key == "f"
-                      else r"Tariff discount $\beta^{\mathrm{DSO}}$ (base case 0.75, shaded)")
-    top.legend(frameon=False, fontsize=8); bottom.legend(frameon=False, fontsize=8)
-    _save(fig, out_dir / ("q2_sensitivity" if key == "f" else "q2_sensitivity_discount"))
+    with plt.rc_context(STYLE):
+        fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(0.7 * TEXT_WIDTH_IN, 3.9), layout="constrained")
+        for name, color, marker, label in (("DP^BB", COLOR["DP^BB"], "s", r"$\mathcal{DP}^{\mathrm{BB}}$"),
+                                           ("DP^BB,IR,soft", COLOR["soft"], "D", r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price"),
+                                           ("DP^BB,IR,asset", COLOR["asset"], "^", r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, per asset class")):
+            sub = table[table["variant"] == name].sort_values(key)
+            top.plot(sub[key], sub["loss vs C [DKK]"], marker=marker, ms=4, lw=1.2, color=color, label=label)
+            if name != "DP^BB":
+                bottom.plot(sub[key], sub["IR violation [DKK]"], marker=marker, ms=4, lw=1.2, color=color)
+        bottom.plot(rent[key], rent["rent of C [DKK]"] / 10, color=COLOR["C"], ls=":", lw=1.2,
+                    label=r"congestion rent of $\mathcal{C}$ / 10")
+        # summing IR over the members under budget balance: sum_i s_i >= J^DP - J^R >= -V^C, for any price scheme
+        bottom.plot(rent[key], np.maximum(0.0, -rent["V^C [DKK]"]), color=INK, ls="--", lw=0.9,
+                    label=r"lower bound $\max(0,-V^{\mathcal{C}})$, any prices")
+        v, k = rent["V^C [DKK]"].to_numpy(), rent[key].to_numpy()
+        cross = next((i for i in range(len(v) - 1) if v[i] < 0 <= v[i + 1]), None)
+        if cross is not None:                                 # V^C < 0 below the crossing: IR impossible for any prices
+            x0 = k[cross] + (k[cross + 1] - k[cross]) * (-v[cross]) / (v[cross + 1] - v[cross])
+            for ax in (top, bottom):
+                ax.axvspan(k[0] - 1, x0, color="#f3dcdb", lw=0, zorder=0)
+        base = 1.3 if key == "f" else 0.75
+        for ax in (top, bottom):
+            ax.axvline(base, color=LIGHT, lw=5, zorder=0)
+            ax.grid(color="#e1e0dc", lw=0.6); ax.set_axisbelow(True)
+            if key == "f":
+                ax.set_xlim(1.05, 2.55)                # beyond f = 2.5 every curve stays at zero (see the CSV)
+            else:
+                ax.set_xlim(k[0] - 0.03, k[-1] + 0.03)
+        top.set_ylabel("Loss against $\\mathcal{C}$\n[DKK/day]")
+        bottom.set_ylabel("IR violation\n[DKK/day]")
+        bottom.set_xlabel(r"Cap factor $f$ (base case 1.3, grey band)" if key == "f"
+                          else r"Tariff discount $\beta^{\mathrm{DSO}}$ (base case 0.75, grey band)")
+        handles = top.get_legend_handles_labels()[0] + bottom.get_legend_handles_labels()[0]
+        if cross is not None:
+            from matplotlib.patches import Patch
+            handles.append(Patch(facecolor="#f3dcdb", label=r"$V^{\mathcal{C}}<0$: no prices can meet IR"))
+        fig.legend(handles=handles, frameon=False, loc="outside lower center", ncol=2)
+        _save(fig, out_dir / ("q2_sensitivity" if key == "f" else "q2_sensitivity_discount"))
 
 
 def indifference(com, out_dir: Path) -> pd.DataFrame:
@@ -432,7 +484,20 @@ def indifference(com, out_dir: Path) -> pd.DataFrame:
           f"distinct prices {sorted(set(np.round(C.price, 3)))}")
     print(f"Import above the cap if every member broke its ties against the manager, hour by hour: {worst:.1f} kWh "
           f"in {(hi > cap + 1e-6).sum()} hours (against 0 kWh in the optimistic solution)")
+    # the same, jointly over the day: the daily minimum and the batteries link the hours (tie_readings)
+    meter = CommunityModel(com, "C")
+    capped = np.where(C.feeder_import >= C.cap - 1e-6)[0]
+    readings = tie_readings(com, {m.consumer_id: C.price for m in com.members}, meter.p_imp, meter.p_exp,
+                            meter.alpha, C.cap, hours=capped)
+    opt, adv = readings["optimistic"], readings["adverse"]
+    print(f"Jointly over the day (all members break their ties against the manager at once): {adv['above cap X [kWh]']:.1f}"
+          f" kWh above the cap in {adv['hours above cap']} hours, penalty {adv['penalty [DKK]']:.1f} DKK, community cost "
+          f"{adv['community cost J [DKK]'] - opt['community cost J [DKK]']:.1f} DKK above the optimistic reading "
+          f"(which gives {opt['community cost J [DKK]']:.2f} DKK = J^C)")
     with open(out_dir / "q2_indifference_summary.json", "w") as f:
         json.dump({"indifferent member-hours": n_ind, "member-hours": int(member_hours.size),
-                   "worst-case exceedance [kWh]": worst}, f, indent=1)
+                   "worst-case exceedance, hour by hour [kWh]": worst,
+                   "joint adverse reading": {k: v for k, v in adv.items() if k != "net import [kWh]"},
+                   "joint optimistic reading": {k: v for k, v in opt.items() if k != "net import [kWh]"}},
+                  f, indent=1, default=float)
     return hours
