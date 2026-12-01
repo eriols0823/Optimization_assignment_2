@@ -32,6 +32,7 @@ import pandas as pd
 from src.models import CommunityModel
 from src.pricing import PricingModel
 from src.q2 import BLUE, GREY, INK, LIGHT, RED, _check, _save
+from src.plotstyle import COLOR, GRID, STYLE, TEXT_WIDTH_IN, save
 from src.stochastic import (Evaluator, Scenario, StochasticPricingModel, draw_scenarios, expected_scenario, kkt_size,
                             summarize, uncertainty_spec)
 
@@ -360,20 +361,7 @@ def exposure(com, out_dir: Path, time_limit: float = TIME_LIMIT, threads=None) -
     _write(out_dir, exposure=table, exposure_scenarios=per_scenario)
     print(table.set_index("prices").T.round(3).to_string())
 
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    d = per_scenario[per_scenario["model"] == "DP"]
-    base = _reference_energy(expected_scenario(com))
-    fig, axes = plt.subplots(3, 1, sharex=True, figsize=(6.5, 5.6), layout="constrained")
-    for ax, col, label in zip(axes, ("surplus [DKK]", "IR violation [DKK]", "exceedance [kWh]"),
-                              ("Manager's budget [DKK]", "IR violation [DKK]", "Energy above cap [kWh]")):
-        ax.axvline(base, color=LIGHT, lw=6, zorder=0)
-        ax.axhline(0, color=INK, lw=0.8)
-        ax.scatter(d["reference energy [kWh]"], d[col], s=14, color=BLUE)
-        ax.set_ylabel(label); ax.grid(color="#e1e0dc", lw=0.8); ax.set_axisbelow(True)
-    axes[-1].set_xlabel(r"Daily reference energy of the community [kWh] (expected scenario shaded)")
-    _save(fig, out_dir / "q3_exposure")
+    _plot_exposure(per_scenario, _reference_energy(expected_scenario(com)), out_dir / "q3_exposure")
     return table
 
 
@@ -540,74 +528,123 @@ def conditions(com, out_dir: Path, model: str = "SDP^CC", n: int = 5, penalties=
 # ======================================================================================================================
 # Figures
 # ======================================================================================================================
-def _plot_compare(frames: pd.DataFrame, table: pd.DataFrame, path: Path) -> None:
-    """Out-of-sample cost distribution of every model (box: 5-95 %), with its in-sample mean (diamond); and the share
-    of scenarios with a budget deficit, an IR violation and a cap exceedance, in and out of sample."""
+#: Names and colours of the Q3 models in the figures, in the notation of the report (src/plotstyle.py: one colour per
+#: model in the whole report; DP of Q3 is DP^BB of Q2, so it keeps its orange).
+LABEL = {"DP": r"$\mathcal{DP}$", "SDP^E": r"$\mathcal{SDP}^{E}$", "SDP^CVaR": r"$\mathcal{SDP}^{\mathrm{CVaR}}$",
+         "SDP^CC": r"$\mathcal{SDP}^{\mathrm{CC}}$", "SDP^noDeficit": r"$\mathcal{SDP}^{\mathrm{noDef}}$",
+         "lambda^C": r"$\lambda_t$ of $\mathcal{C}$"}
+MODEL_COLOR = {"DP": COLOR["DP^BB"], "SDP^E": "#56b4e9", "SDP^CVaR": INK, "SDP^CC": "#56b4e9",
+               "SDP^noDeficit": "#b89b00", "lambda^C": COLOR["C"]}
+
+
+def _plot_exposure(per_scenario: pd.DataFrame, base: float, path: Path) -> None:
+    """q3_exposure: budget, IR violation and energy above the cap of the deterministic prices on every out-of-sample
+    scenario, against the community's daily reference energy (expected scenario shaded). Drawn at its size in the
+    report (0.75 of the text width)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    names = [m for m in table["model"] if m in set(frames["model"])]
-    fig, (left, right) = plt.subplots(1, 2, figsize=(8.5, 3.4), layout="constrained", width_ratios=(1.1, 1))
-    out = [frames[(frames["model"] == m) & (frames["sample"] == "out")]["total [DKK]"] for m in names]
-    left.boxplot(out, whis=(5, 95), showfliers=True, medianprops=dict(color=INK), flierprops=dict(ms=3, mec=GREY))
-    left.scatter(range(1, len(names) + 1), [table.set_index("model").loc[m, "in E[cost]"] for m in names], marker="D",
-                 color=RED, zorder=3, label="in-sample mean")
-    left.scatter(range(1, len(names) + 1), [o.mean() for o in out], marker="o", color=BLUE, zorder=3,
-                 label="out-of-sample mean")
-    left.set_xticks(range(1, len(names) + 1), names, fontsize=8)
-    left.set_ylabel("Community cost [DKK]"); left.legend(frameon=False, fontsize=8)
-    left.grid(axis="y", color="#e1e0dc", lw=0.8); left.set_axisbelow(True)
-    metrics = (("P(deficit)", "budget deficit"), ("P(IR violated)", "IR violated"), ("P(cap exceeded)", "cap exceeded"))
-    width = 0.8 / len(metrics)
+    d = per_scenario[per_scenario["model"] == "DP"]
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(3, 1, sharex=True, figsize=(0.75 * TEXT_WIDTH_IN, 4.2), layout="constrained")
+        for ax, col, label in zip(axes, ("surplus [DKK]", "IR violation [DKK]", "exceedance [kWh]"),
+                                  ("Budget $B_s$\n[DKK/day]", "IR violation\n[DKK/day]", "Above cap $X_s$\n[kWh]")):
+            ax.axvline(base, color=LIGHT, lw=5, zorder=0)
+            ax.axhline(0, color=INK, lw=0.8)
+            ax.scatter(d["reference energy [kWh]"], d[col], s=10, color=MODEL_COLOR["DP"])
+            ax.set_ylabel(label); ax.grid(color=GRID, lw=0.6); ax.set_axisbelow(True)
+        axes[-1].set_xlabel("Daily reference energy of the community [kWh]")
+        save(fig, path)
+
+
+def _plot_compare(frames: pd.DataFrame, table: pd.DataFrame, path: Path) -> None:
+    """q3_compare: out-of-sample cost distribution of every model (box: quartiles, whiskers 5-95 %) with its in- and
+    out-of-sample means (left); share of out-of-sample scenarios with a budget deficit (filled) and a cap exceedance
+    (hatched), with the in-sample shares as marks (right). SDP^CC is left out when it returned the prices of SDP^E.
+    IR is not shown: it is violated in every scenario under every uniform price (Question 2)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+    from matplotlib.lines import Line2D
     t = table.set_index("model")
-    for k, (col, label) in enumerate(metrics):
-        pos = np.arange(len(names)) + (k - 1) * width
-        color = (BLUE, RED, GREEN)[k]
-        right.bar(pos, [t.loc[m, f"out {col}"] for m in names], width, color=color, label=f"{label} (out)")
-        right.scatter(pos, [t.loc[m, f"in {col}"] for m in names], marker="_", s=120, color=INK, zorder=3,
-                      label="in sample" if k == 0 else None)
-    right.set_xticks(range(len(names)), names, fontsize=8); right.set_ylim(0, 1.05)
-    right.set_ylabel("Share of scenarios")
-    right.legend(frameon=False, fontsize=7, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.12))
-    _save(fig, path)
+    same_as_E = ("SDP^CC" in t.index and "SDP^E" in t.index
+                 and abs(t.loc["SDP^CC", "out E[cost]"] - t.loc["SDP^E", "out E[cost]"]) < 1e-6)
+    names = [m for m in table["model"] if m in set(frames["model"]) and not (m == "SDP^CC" and same_as_E)]
+    labels = [LABEL.get(m, m) + ("\n(= CC)" if m == "SDP^E" and same_as_E else "") for m in names]
+    with plt.rc_context(STYLE):
+        fig, (left, right) = plt.subplots(1, 2, figsize=(0.95 * TEXT_WIDTH_IN, 2.9), layout="constrained",
+                                          width_ratios=(1.15, 1))
+        out = [frames[(frames["model"] == m) & (frames["sample"] == "out")]["total [DKK]"] for m in names]
+        bp = left.boxplot(out, whis=(5, 95), showfliers=True, patch_artist=True, widths=0.55,
+                          medianprops=dict(color=INK), flierprops=dict(ms=2.5, mec=GREY))
+        for box, m in zip(bp["boxes"], names):
+            box.set_facecolor(MODEL_COLOR.get(m, GREY)); box.set_alpha(0.35)
+        x = np.arange(1, len(names) + 1)
+        left.scatter(x, [t.loc[m, "in E[cost]"] for m in names], marker="D", s=22, facecolors="white", edgecolors=INK,
+                     zorder=3, label="mean, in sample")
+        left.scatter(x, [o.mean() for o in out], marker="o", s=22, color=INK, zorder=3, label="mean, out of sample")
+        left.set_xticks(x, labels)
+        left.set_ylabel("Community cost [DKK/day]"); left.legend(frameon=False, loc="upper right")
+        left.grid(axis="y", color=GRID, lw=0.6); left.set_axisbelow(True)
+        w = 0.36
+        for k, (col, hatch) in enumerate((("P(deficit)", None), ("P(cap exceeded)", "////"))):
+            pos = np.arange(len(names)) + (k - 0.5) * w
+            right.bar(pos, [t.loc[m, f"out {col}"] for m in names], w, color=[MODEL_COLOR.get(m, GREY) for m in names],
+                      alpha=0.85 if hatch is None else 0.35, hatch=hatch, edgecolor=INK, lw=0.5)
+            right.scatter(pos, [t.loc[m, f"in {col}"] for m in names], marker="_", s=110, color=INK, zorder=3)
+        right.set_xticks(range(len(names)), labels); right.set_ylim(0, 1.0)
+        right.set_ylabel("Share of out-of-sample days"); right.grid(axis="y", color=GRID, lw=0.6); right.set_axisbelow(True)
+        right.legend(handles=[Patch(facecolor=LIGHT, edgecolor=INK, lw=0.5, label="budget deficit"),
+                              Patch(facecolor="white", edgecolor=INK, lw=0.5, hatch="////", label="cap exceeded"),
+                              Line2D([], [], color=INK, marker="_", ls="none", ms=10, label="in sample")],
+                     frameon=False, loc="upper right")
+        save(fig, path)
 
 
 def _plot_nstudy(table: pd.DataFrame, path: Path) -> None:
-    """Against N: expected cost in and out of sample (left); share of out-of-sample scenarios with a budget deficit and
-    with a cap exceedance, and the deficit share in sample (middle); solution time, hollow when the MILP stopped at its
-    time limit, labelled with its gap (right). The deterministic baseline is dashed."""
+    """q3_nstudy, against N: expected cost (left); share of days with a budget deficit and with a cap exceedance
+    (middle); solution time, hollow when the MILP stopped at its time limit, labelled with its gap (right). Out of
+    sample solid, in sample dashed (Week 12 convention); the deterministic baseline in grey."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     t = table[(table["N"] > 0) & table["out E[cost]"].notna()] if "out E[cost]" in table else table.iloc[0:0]
     dp = table[table["model"] == "DP"].iloc[0]
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(9.5, 3.0), layout="constrained")
-    for seed, s in t.groupby("seed"):
-        first = seed == t["seed"].min()
-        a.plot(s["N"], s["in E[cost]"], marker="D", color=RED, label="in sample" if first else None)
-        a.plot(s["N"], s["out E[cost]"], marker="o", color=BLUE, label="out of sample" if first else None)
-        b.plot(s["N"], s["in P(deficit)"], marker="D", color=RED, label="deficit, in sample" if first else None)
-        b.plot(s["N"], s["out P(deficit)"], marker="o", color=BLUE, label="deficit, out of sample" if first else None)
-        b.plot(s["N"], s["out P(cap exceeded)"], marker="s", color=GREEN, ls="--",
-               label="cap exceeded, out of sample" if first else None)
-        c.plot(s["N"], s["runtime [s]"], color=INK, lw=1)
-        for k, (_, r) in enumerate(s.iterrows()):
-            limited = str(r["status"]).startswith("time")
-            c.scatter(r["N"], r["runtime [s]"], marker="s", s=36, color=INK, facecolors="white" if limited else INK,
-                      zorder=3)
-            if limited and pd.notna(r.get("gap")):
-                c.annotate(f"{100 * float(r['gap']):.2g}%", (r["N"], r["runtime [s]"]), fontsize=7, ha="center",
-                           xytext=(0, -14 if k % 2 else 7), textcoords="offset points")
-    a.axhline(dp["out E[cost]"], color=GREY, ls="--", lw=1, label="DP, out of sample")
-    b.axhline(dp["out P(deficit)"], color=GREY, ls="--", lw=1)
-    a.set_ylabel("Expected community cost [DKK]"); b.set_ylabel("Share of out-of-sample scenarios")
-    b.set_ylim(-0.03, 1.03); c.set_ylabel("Solution time [s]"); c.set_yscale("log")
-    c.set_ylim(5, 3000)
-    for ax in (a, b, c):
-        ax.set_xticks(sorted(t["N"].unique()))
-        ax.set_xlabel("In-sample scenarios N"); ax.grid(color="#e1e0dc", lw=0.8); ax.set_axisbelow(True)
-    a.legend(frameon=False, fontsize=7); b.legend(frameon=False, fontsize=7)
-    _save(fig, path)
+    col = MODEL_COLOR["SDP^E"]
+    with plt.rc_context(STYLE):
+        fig, (a, b, c) = plt.subplots(1, 3, figsize=(TEXT_WIDTH_IN, 2.5), layout="constrained")
+        for seed, s in t.groupby("seed"):
+            first = seed == t["seed"].min()
+            a.plot(s["N"], s["out E[cost]"], marker="o", ms=4, color=col, label="out of sample" if first else None)
+            a.plot(s["N"], s["in E[cost]"], marker="D", ms=4, color=col, ls="--", mfc="white", label="in sample" if first else None)
+            b.plot(s["N"], s["out P(deficit)"], marker="o", ms=4, color=col, label="deficit" if first else None)
+            b.plot(s["N"], s["in P(deficit)"], marker="D", ms=4, color=col, ls="--", mfc="white")
+            b.plot(s["N"], s["out P(cap exceeded)"], marker="s", ms=4, color=INK, label="cap exceeded" if first else None)
+            c.plot(s["N"], s["runtime [s]"], color=INK, lw=1)
+            for _, r in s.iterrows():
+                limited = str(r["status"]).startswith("time")
+                c.scatter(r["N"], r["runtime [s]"], marker="s", s=28, color=INK, facecolors="white" if limited else INK, zorder=3)
+                if limited and pd.notna(r.get("gap")):
+                    below = r["N"] in (2, 5)
+                    c.annotate(f"{100 * float(r['gap']):.2g} %", (r["N"], r["runtime [s]"]), fontsize=8,
+                               ha="right" if r["N"] == 2 else "center", xytext=(4 if r["N"] == 2 else 0, -13 if below else 6),
+                               textcoords="offset points")
+        a.axhline(dp["out E[cost]"], color=GREY, ls=":", lw=1.2, label=r"$\mathcal{DP}$, out of sample")
+        b.axhline(dp["out P(deficit)"], color=GREY, ls=":", lw=1.2)
+        a.set_ylabel("Expected cost [DKK/day]"); b.set_ylabel("Share of days"); b.set_ylim(-0.03, 1.03)
+        c.set_ylabel("Solution time [s]"); c.set_yscale("log"); c.set_ylim(5, 3000)
+        for ax in (a, b, c):
+            ax.set_xticks(sorted(t["N"].unique()))
+            ax.set_xlabel("In-sample scenarios $N$"); ax.grid(color=GRID, lw=0.6); ax.set_axisbelow(True)
+        from matplotlib.lines import Line2D
+        handles = [Line2D([], [], color=col, marker="o", ms=4, label=r"$\mathcal{SDP}^{E}$: cost, deficit"),
+                   Line2D([], [], color=INK, marker="s", ms=4, label="cap exceeded"),
+                   Line2D([], [], color=GREY, label="out of sample"),
+                   Line2D([], [], color=GREY, ls="--", label="in sample"),
+                   Line2D([], [], color=GREY, ls=":", lw=1.2, label=r"$\mathcal{DP}$, out of sample")]
+        fig.legend(handles=handles, frameon=False, loc="outside lower center", ncol=3)
+        save(fig, path)
 
 
 def _plot_sweep(table: pd.DataFrame, parameter: str, protect, path: Path, y: str = "E[cost]") -> None:
