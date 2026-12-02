@@ -1,0 +1,15 @@
+{
+ "max lambda^C [DKK/kWh]": 5.41,
+ "L4 load reduced in C [kWh]": 0.20999999999999375,
+ "export margin [DKK]": 227.92596375,
+ "rent of C [DKK]": 163.76629499999996,
+ "room for IR against R [DKK]": 26.05748379775389,
+ "room for IR against min(R, I) [DKK]": 20.266099903845316,
+ "equal refund [DKK per member]": 10.235393437499997,
+ "worse off than R after the equal refund": 7,
+ "largest loss after the equal refund": "C4 12.93 DKK",
+ "dispatch of C sustainable: BB, one price": false,
+ "dispatch of C sustainable: BB and IR, one price": false,
+ "dispatch of C sustainable: BB and IR, per asset class": false,
+ "dispatch of C sustainable: BB and IR, per member": true
+}

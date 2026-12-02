@@ -1,0 +1,42 @@
+{
+ "name": "SDP^CC",
+ "row": {
+  "model": "SDP^CC",
+  "variant": "E,CC(eps=0.1;cap),BB",
+  "N": 3,
+  "status": "time limit",
+  "gap": null,
+  "start completed": false,
+  "runtime [s]": 300.0631594657898,
+  "objective": null,
+  "bound": 371.28666267450353,
+  "size scenarios": 3,
+  "size members": 16,
+  "size variables": 31050,
+  "size binaries": 9003,
+  "size complementarities": 8856,
+  "size constraints": 31100,
+  "size indicator constraints": 3
+ },
+ "groups": {
+  "C1": "all",
+  "C1_PV": "all",
+  "C1_B": "all",
+  "C1_PVB": "all",
+  "C2": "all",
+  "C2_PV": "all",
+  "C2_B": "all",
+  "C2_PVB": "all",
+  "C3": "all",
+  "C3_PV": "all",
+  "C3_B": "all",
+  "C3_PVB": "all",
+  "C4": "all",
+  "C4_PV": "all",
+  "C4_B": "all",
+  "C4_PVB": "all"
+ },
+ "prices": null,
+ "target": null,
+ "violated": null
+}

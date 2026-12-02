@@ -1,0 +1,10 @@
+,R,I,C
+disutility L1 [DKK],3.42,8.06,14.02
+disutility L2 [DKK],0.06,14.2,22.21
+disutility L3 [DKK],0.0,28.28,10.32
+disutility L4 [DKK],0.0,56.57,0.84
+DSO income [DKK],93.88,65.26,24.7
+DSO cost per kWh removed [DKK/kWh],,0.46,1.04
+hours above cap,4 8 9 10 11 12 13 14 15,2 3 4 5 8 10 11 12 13 14 15,
+penalty with PV [DKK],,6.51,
+penalty without PV [DKK],,36.37,

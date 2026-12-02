@@ -1,0 +1,20 @@
+{
+ "status": "time limit",
+ "best violation found [DKK]": 39.580995751925535,
+ "lower bound [DKK]": 0.0,
+ "gap": 1.0,
+ "time [s]": 7200.082000017166,
+ "proven infeasible": false,
+ "blocking members (best point)": [
+  "C1",
+  "C2",
+  "C2_PV",
+  "C2_B",
+  "C3",
+  "C3_PV",
+  "C3_B",
+  "C4",
+  "C4_PV",
+  "C4_B"
+ ]
+}

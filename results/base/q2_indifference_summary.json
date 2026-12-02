@@ -1,0 +1,21 @@
+{
+ "indifferent member-hours": 220,
+ "member-hours": 384,
+ "worst-case exceedance, hour by hour [kWh]": 155.94002357525696,
+ "joint adverse reading": {
+  "above cap X [kWh]": 11.547885947664168,
+  "hours above cap": 11,
+  "penalty [DKK]": 115.47885947664169,
+  "bill D [DKK]": 299.15155912074647,
+  "own costs [DKK]": 194.02562399047937,
+  "community cost J [DKK]": 493.1771831112259
+ },
+ "joint optimistic reading": {
+  "above cap X [kWh]": 5.329070518200751e-15,
+  "hours above cap": 0,
+  "penalty [DKK]": 5.3290705182007514e-14,
+  "bill D [DKK]": 179.00015026315796,
+  "own costs [DKK]": 193.16228421052634,
+  "community cost J [DKK]": 372.1624344736843
+ }
+}

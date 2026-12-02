@@ -1,0 +1,7 @@
+prices,X optimistic [kWh],X adverse [kWh],"hours above cap, adverse",penalty adverse [DKK],"extra community cost, adverse [DKK]"
+C (dual price),0.0,11.548,11.0,115.479,121.015
+DP^cap,0.0,14.009,8.0,140.092,154.636
+"DP^BB,reg",0.0,14.318,6.0,143.179,158.449
+"DP^BB,IR,soft",1.37,59.221,11.0,592.206,567.235
+"DP^BB,IR,asset,fair,reg",0.21,40.187,10.0,401.868,393.586
+"DP^BB,IR,member,fair,reg",0.0,17.289,12.0,172.887,173.403

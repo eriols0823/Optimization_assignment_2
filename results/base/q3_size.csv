@@ -1,0 +1,19 @@
+member,type,variables,binaries,constraints,scenarios,members,complementarities,indicator constraints
+C1,L1,363,97,363,,,,
+C1_PV,L1+PV,453,127,453,,,,
+C1_B,L1+BAT,822,242,822,,,,
+C1_PVB,L1+PV+BAT,912,272,912,,,,
+C2,L2,363,97,363,,,,
+C2_PV,L2+PV,453,127,453,,,,
+C2_B,L2+BAT,822,242,822,,,,
+C2_PVB,L2+PV+BAT,912,272,912,,,,
+C3,L3,363,97,363,,,,
+C3_PV,L3+PV,453,127,453,,,,
+C3_B,L3+BAT,822,242,822,,,,
+C3_PVB,L3+PV+BAT,912,272,912,,,,
+C4,L4,363,97,363,,,,
+C4_PV,L4+PV,453,127,453,,,,
+C4_B,L4+BAT,822,242,822,,,,
+C4_PVB,L4+PV+BAT,912,272,912,,,,
+"model, N = 1",,10364,3000,10366,1,16,2952,0
+"model, N = 2",,20704,6000,20731,2,16,5904,0

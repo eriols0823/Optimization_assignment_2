@@ -1,0 +1,15 @@
+variant,status,time [s],gap,J [DKK],loss vs C [DKK],share of V^C [%],above cap X [kWh],budget B [DKK],worse off than R,worse off than I,IR violation [DKK],blocking members
+DP^cap,optimal,1.8,0.0,372.1624,-0.0,100.0,0.0,39.6062,8.0,7.0,,
+DP^BB,time limit,300.1,0.0001,372.1842,0.0218,99.9165,0.0,0.0,6.0,6.0,,
+"DP^BB,reg",time limit,150.2,0.3864,372.1852,0.0228,99.9127,0.0,0.0,6.0,6.0,,
+"DP^BB,IR",time limit,300.0,,,,,,,,,,
+"DP^BB,IR,soft",time limit,300.0,0.9661,382.6547,10.4923,59.7678,1.37,-0.0,5.0,2.0,10.6081,C2 C3 C3_B C4 C4_B
+"DP^BB,IR,asset",time limit,300.1,0.0033,373.3836,1.2211,95.3175,0.21,-0.0,0.0,1.0,-0.0,
+"DP^BB,IR,asset,fair,reg",time limit,300.5,0.6182,373.3836,1.2211,95.3175,0.21,0.0,0.0,2.0,0.001,
+"DP^BB,IR,member",optimal,1.7,0.0,372.1624,-0.0,100.0,0.0,0.0,0.0,2.0,0.0,
+"DP^BB,IR,member,fair,reg",time limit,151.5,0.2067,372.1624,-0.0,100.0,0.0,-0.0,0.0,2.0,0.001,
+"DP^BB,IR(RI),soft",time limit,300.1,0.9715,382.6547,10.4923,59.7678,1.37,-0.0,5.0,2.0,12.6568,C1_B C2 C2_B C3 C3_B C4 C4_B
+"DP^BB,IR(RI),asset",time limit,300.0,0.0033,373.3836,1.2211,95.3176,0.21,-0.0,0.0,0.0,0.0,
+"DP^BB,IR(RI),asset,fair,reg",time limit,300.6,0.6029,373.3836,1.2211,95.3175,0.21,0.0,0.0,0.0,0.001,
+"DP^BB,IR(RI),member",optimal,2.7,0.0,372.1624,-0.0,100.0,0.0,0.0,0.0,0.0,0.0,
+"DP^BB,IR(RI),member,fair,reg",time limit,151.5,0.2144,372.1624,0.0,100.0,0.0,0.0,0.0,0.0,0.001,

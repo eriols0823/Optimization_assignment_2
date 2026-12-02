@@ -1,0 +1,4 @@
+,cost J [DKK],earnings V [DKK],above cap X [kWh],hours above cap,peak import [kW],surplus B [DKK],members worse off than R,members worse off than I
+R,398.24,0.0,66.7,9.0,27.6,,,
+I,480.67,-82.43,4.29,11.0,11.08,,13.0,
+C,372.16,26.08,0.0,0.0,9.39,163.77,13.0,8.0

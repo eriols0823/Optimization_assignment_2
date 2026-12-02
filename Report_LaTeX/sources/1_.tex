@@ -32,7 +32,7 @@ The decisions of member $i$ lie in the feasible set $\mathcal{X}_i$ defined by
 & e_{i,23}\ge e^{\mathrm{init}}_i. && \label{eq:eod}
 \end{align}
 \end{subequations}
-Constraints~\eqref{eq:net}--\eqref{eq:batbounds} are those of Assignment~1 with the member index $i$; two constraints are new.
+Constraints~\eqref{eq:net}--\eqref{eq:batbounds} are those of Assignment~1 with the member index $i$; the last two differ from it.
 Constraint~\eqref{eq:lbounds} replaces the load bounds of Assignment~1 and limits the deviation from the reference to $\overline{\Delta}$ in every hour.
 
 Constraint~\eqref{eq:eod} replaces the value $\pi^{\mathrm{end}}$ of the stored energy in Assignment~1 by a minimum level at the end of the day.
@@ -54,6 +54,7 @@ Without a contract, each member schedules alone against the effective prices of 
 \end{align}
 \end{subequations}
 Model $\mathcal{R}$ is one separate LP per member, since no constraint links the members, and its community cost is $J^{\mathcal{R}}=\sum_i J^{\mathcal{R}}_i$.
+The multiplier $\lambda^{\mathcal{R}}_{i,t}$ is what one more kWh in hour $t$ costs the member: $p^{\mathrm{imp}}_t$ when it imports, $p^{\mathrm{exp}}_t$ when it exports, and any value in between when it does neither.
 
 \subsubsection{Model $\mathcal{I}$: individual contracts}
 In model $\mathcal{I}$ each member signs the contract on its own meter, which changes three things compared with $\mathcal{R}$.
@@ -75,7 +76,8 @@ Each member then solves
 Constraint~\eqref{eq:I_cap} makes $q^{\mathrm{exc}}_{i,t}$ at least the import above the cap, and the minimization sets it exactly to this value, since every kWh of exceedance is penalized.
 The cap is therefore soft: a member may exceed it, but pays $\alpha^{\mathrm{DSO}}$ for every extra kWh.
 Every imported kWh pays the discounted price, also above the cap; charging the full tariff on the excess instead would add 0.375~DKK/kWh to a penalty of 10.
-Its multiplier $\gamma_{i,t}$ is the value of one more kWh of cap and lies between $0$ and $\alpha^{\mathrm{DSO}}$.
+The multiplier $\gamma_{i,t}$ of~\eqref{eq:I_cap} is the value of one more kWh of own cap: zero below the cap, $\alpha^{\mathrm{DSO}}$ above it, and in between when the import sits exactly at the cap.
+The balance multiplier $\lambda^{\mathcal{I}}_{i,t}$ reads as in $\mathcal{R}$, with the discounted prices and $\gamma_{i,t}$ added when the member imports.
 
 \subsubsection{Model $\mathcal{C}$: community contract under central dispatch}
 The community holds one contract at its single meter.
@@ -226,7 +228,7 @@ The four L4 members alone carry 56.6~DKK of the disutility: each member must res
 
 \paragraph{Community contract.}
 The community contract removes all energy above the cap and saves 26.1~DKK/day compared with $\mathcal{R}$.
-The tariff saving of 69.2~DKK now outweighs the extra disutility of 43.9~DKK, while energy and PV production change by less than 3.5~DKK each (+2.6 and $-3.4$).
+The tariff saving of 69.2~DKK now outweighs the extra disutility of 43.9~DKK, while energy (+2.6~DKK) and PV production ($-3.4$~DKK) hardly change.
 The L4 members carry only 0.8~DKK of the disutility against 56.6~DKK in $\mathcal{I}$, as the more flexible members shift instead.
 
 \paragraph{DSO perspective.}
@@ -258,7 +260,8 @@ At the base cap $f=1.3$ the community contract beats $\mathcal{R}$ from $\beta^{
 For loose caps, $f\geq 3.4$, it pays off even without a discount, because the members trade behind the meter.
 
 Individual contracts only pay off above the dashed line, in a region where the community contract already gains a lot.
-They never pay off for $f\leq 1.6$, and still need a discount of 0.15 at $f=4.0$, where the cap no longer binds the community, since the individual slices keep binding some members.
+They never pay off for $f\leq 1.6$.
+Even at $f=4.0$, where the cap no longer binds the community, they need a discount of 0.15, because the individual slices still bind some members.
 
 \begin{figure}[htbp]
 \centering
@@ -269,7 +272,7 @@ They never pay off for $f\leq 1.6$, and still need a discount of 0.15 at $f=4.0$
 
 Across all 620 combinations the flexibility of both contracts changes by less than 0.01~kWh with the discount, so Figure~\ref{fig:sweep_flex} shows it against the cap factor alone.
 Because of the high penalty, the community contract leaves less than 0.01~kWh above the cap in every combination, so its flexibility equals the congestion of $\mathcal{R}$.
-Individual contracts provide slightly less, since each member is restricted separately rather than at the community level: 62.4~kWh against 66.7~kWh at the base cap, and the same for $f \geq 2.5$.
+Individual contracts provide slightly less, since each member is restricted separately rather than at the community level: 62.4~kWh against 66.7~kWh at the base cap, and as much as the community contract for $f \geq 2.5$.
 The DSO therefore gets nearly the same flexibility from both contracts.
 
 \begin{figure}[htbp]
@@ -317,7 +320,7 @@ The individual flexibilities $F_i^{\mathcal{C}}$ use our optimal schedule of $\m
 
 \subsection{Summary and recommendations}
 An individual contract is the best option for only two members, the L1 and L2 members with only a battery (Figure~\ref{fig:settlement}).
-Since all members take the same decision, individual contracts are not relevant: they cost the community 82.4~DKK/day and never pay off for $f\leq 1.6$ (Section~\ref{sec:sensitivity}).
+Since the members decide together, this does not make individual contracts an option: they cost the community 82.4~DKK/day and never pay off for $f\leq 1.6$ (Section~\ref{sec:sensitivity}).
 
 The community contract is the best option for three members, the L1 member with PV and the L1 and L2 members with PV and a battery.
 It gains the community 26.08~DKK/day, but the other 13 members lose under it, as the manager keeps a surplus of 163.77~DKK.
@@ -329,10 +332,11 @@ Compensating the 13 members who lose would cost 149.92~DKK, so the manager would
 
 The goal of the DSO is to remove enough congestion at the lowest possible discount.
 A tighter cap gives more flexibility but requires a larger discount, from 0.50 at $f=1.3$ to 0.85 at $f=1.1$, and at $f=1.0$ no discount up to 0.95 is enough.
-The DSO should therefore choose the loosest cap that still relieves its feeder by the amount it needs, with a discount just large enough for the community to form, and this only works if the manager shares the surplus.
+The DSO should therefore choose the loosest cap that still relieves its feeder by the amount it needs, with a discount just large enough for the community to form.
+This only works if the manager shares the surplus.
 
 \paragraph{Limits.}
-The results hold for one day with perfect information: with uncertain preferences or forecasts, $\mathcal{C}$ would no longer be an achievable benchmark (Question~3).
+The results hold for one day with perfect information: with uncertain preferences or forecasts, $\mathcal{C}$ would no longer be achievable, so $V^{\mathcal{C}}$ overstates what a real manager can gain (Question~3).
 The linear disutility makes the schedules of $\mathcal{R}$ and some prices non-unique, which moves the flexibility metrics by a few tenths of a kWh but not the costs or the gains.
 The shares $\kappa_i$ follow one split rule; another rule would change the benchmark $\mathcal{I}$, and with it which members prefer the individual contract.
 Finally, the cost of reinforcing the feeder is outside the model, so the DSO side is a cost per kWh removed, not a decision.

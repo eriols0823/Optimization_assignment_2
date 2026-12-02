@@ -1,0 +1,17 @@
+member,type,asset,load class,payment Pi [DKK],own cost K [DKK],V_C [DKK],V_I [DKK],F_C [kWh],payment range [DKK],not worse off than R,not worse off than I
+C1,L1,no asset,1,36.73,3.53,-13.561,-5.122,6.3,0.0,False,False
+C1_PV,L1+PV,PV,1,-0.092,21.719,2.125,-0.814,6.25,0.0,True,True
+C1_B,L1+BAT,battery,1,31.326,3.53,-9.327,3.85,8.953,0.0,False,False
+C1_PVB,L1+PV+BAT,PV and battery,1,-5.401,21.624,6.491,0.242,8.925,0.0,True,True
+C2,L2,no asset,2,37.265,6.0,-16.18,-7.424,5.06,0.0,False,False
+C2_PV,L2+PV,PV,2,0.711,23.921,-0.524,-1.933,4.45,0.0,False,True
+C2_B,L2+BAT,battery,2,32.862,5.0,-12.063,1.7,6.443,0.0,False,False
+C2_PVB,L2+PV+BAT,PV and battery,2,-4.694,23.923,3.618,-0.355,7.05,0.0,True,True
+C3,L3,no asset,3,46.265,2.0,-21.165,-12.728,0.28,0.0,False,False
+C3_PV,L3+PV,PV,3,8.663,20.969,-5.524,-5.128,0.63,0.0,False,False
+C3_B,L3+BAT,battery,3,39.322,3.54,-17.063,-2.471,4.213,0.0,False,False
+C3_PVB,L3+PV+BAT,PV and battery,3,4.04,20.189,-1.382,-1.817,2.079,0.0,False,True
+C4,L4,no asset,4,50.265,0.0,-23.165,-23.359,-0.0,0.0,False,True
+C4_PV,L4+PV,PV,4,12.603,19.029,-7.524,-11.517,0.45,0.0,False,True
+C4_B,L4+BAT,battery,4,44.862,0.0,-19.063,-10.813,2.855,0.0,False,False
+C4_PVB,L4+PV+BAT,PV and battery,4,8.04,18.189,-3.382,-4.739,2.765,0.0,False,True

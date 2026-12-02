@@ -60,14 +60,14 @@ One command per experiment; outputs (CSV, figures) are written to `results/<comm
 ```bash
 python main.py --q1 validate       # Q1: validation checks of R, I and C
 python main.py --q1 base           # Q1: base-case comparison of R, I and C
-python main.py --q1 sweep          # Q1: sensitivity to the discount and the cap (620 points)
+python main.py --q1 sweep          # Q1: sensitivity to the discount and the cap (620 points, about 15 min)
 python main.py --q1 settlement     # Q1: dual settlement of C, individual rationality, manager's budget
-python main.py --q2 validate       # Q2: DP^cap against C (MILP vs. the duals of C)
-python main.py --q2 steps          # Q2: cap -> + budget balance -> + individual rationality, fair split, benchmark RI, exposure to ties (about 1 h)
+python main.py --q2 validate       # Q2: DP^cap against C (MILP vs. the duals of C), then big-M against SOS1 (about 5 min)
+python main.py --q2 steps          # Q2: cap -> + budget balance -> + individual rationality, fair split, benchmark RI, exposure to ties, q2_facts.json (about 1 h)
 python main.py --q2 indifference   # Q2: indifferent member-hours at the prices of C; import if the members break their ties against the manager
-python main.py --q2 sensitivity    # Q2: the three steps along the cap factor f, 3 runs x 33 MILPs of up to 240 s (about 2-3 h)
-python main.py --q2 discount       # Q2: the three steps along the tariff discount beta, 3 runs x 21 MILPs of up to 300 s (several hours)
-python main.py --q2 infeasibility  # Q2: phase-1 MILP that tries to prove one price cannot meet BB and IR (up to 2 h)
+python main.py --q2 sensitivity    # Q2: the three steps along the cap factor f, 3 runs x 33 MILPs of up to 240 s (about 2 h)
+python main.py --q2 discount       # Q2: the three steps along the tariff discount beta, 3 runs x 21 MILPs of up to 300 s (about 4 h)
+python main.py --q2 infeasibility  # Q2: phase-1 MILP that tries to prove one price cannot meet BB and IR (2 h)
 python main.py --q3 validate       # Q3: SDP with theta = 1 is DP of Q2; limit case; exactness with N = 2; size against N
 # (Q3 models impose budget balance; individual rationality against R is measured in every scenario, not imposed)
 python main.py --q3 scenarios      # Q3: draws and saves the scenarios (q3_scenarios.json: seeds and theta of every member)
@@ -80,15 +80,25 @@ python main.py --q3 conditions --n 3 --time-limit 300   # Q3: DP, SDP^E, SDP^CC 
 Question 3 options: `--n` (in-sample scenarios of compare, sweep, conditions), `--time-limit` (seconds per MILP, default
 900), `--threads`. Scenarios: in-sample seed 1 (nested: the first N of one draw), out-of-sample seed 1001, 100 scenarios,
 the same for every model (`src/q3.py`: `SEED_IN`, `SEED_OUT`, `N_OUT`); `--q3 scenarios` writes them to
-`results/<community>/q3_scenarios.json`. The deterministic prices are solved once and saved to `q3_baseline_prices.csv`,
-which the other Q3 commands reuse (delete it to solve them again). A Q3 MILP that stops at its time limit is still
-feasible: its prices are evaluated like any other, and its status and gap are in the CSV (columns `status`, `gap`).
+`results/<community>/q3_scenarios.json`. Every solved Q3 MILP is cached in `results/<community>/q3_runs/`, one JSON file
+per model keyed on its configuration, scenarios, time limit and threads (pass `--time-limit 300` as in the commands
+above, so that the key matches). The repository ships the cache of the runs of the report, so every Q3 command
+re-evaluates the cached prices and reproduces the report's numbers in minutes; delete `q3_runs/` to solve the models
+again. A Q3 MILP that stops at its time limit is still feasible: its prices are evaluated like any other, and its status
+and gap are in the CSV (columns `status`, `gap`). On another machine a time-limited MILP can stop at a different point
+(the deterministic baseline, solved in 80 s on the machine of the report, still had a 2 % gap after 300 s on a slower
+laptop), which is why the cache is shipped.
 Many Q2 MILPs stop at their time limit, and each run (Gurobi seed, number of threads) can return a different point.
 Every such point is feasible, so the best one is a valid upper bound: `--q2 sensitivity` and `--q2 discount` run their
 study three times with seeds 0, 1 and 2, and `q2.best_of_runs` keeps the best point per value and variant (column `run`
 of `q2_sensitivity.csv` and `q2_sensitivity_discount.csv`); `q2_discount_table.csv` is the table of the report, with `*`
-on the values proven optimal. Solution times are those of a laptop (4 threads); the base-case tables of the report come
-from `--q2 steps`.
+on the values proven optimal. Solution times are those of a laptop (Intel i7-1065G7, 4 cores and 8 threads, Gurobi
+13.0.3 with its default thread setting); the base-case tables of the report come from `--q2 steps`, and the numbers of
+the text that combine several models (room for individual rationality, an equal refund of the rent, which price
+schemes can sustain the dispatch of C) from its `q2_facts.json`. `--q2 sensitivity` and `--q2 discount` also report, for
+every value, the highest dual price of C, the load the stiffest class gives up in C and the export margin
+sum_t (xbar - lambda_t) P^exp_t, the most a uniform price can hand back in the hours where no member reacts.
+`results/` is part of the repository: it holds the outputs behind every number and figure of the report.
 
 Exposure to the members' ties (Q2). At fixed prices the members no longer interact, so `pricing.tie_readings` solves
 every member's own LP and then one LP over all members' optimal responses: the optimistic reading minimizes the

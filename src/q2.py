@@ -56,6 +56,12 @@ def validate(com, time_limit: float = 300) -> bool:
                      f"{max(abs(v) for v in gaps_C.values()):.1e} DKK)"))
     print(f"     prices are not unique: budget {r.surplus:.2f} DKK at the MILP's prices, "
           f"{C.surplus:.2f} DKK at lambda^C, same welfare")
+    print("4. The same model with SOS1 constraints instead of big-M (informative)")
+    sos = PricingModel(com, "cap", warm_start=False, welfare_bound=False, time_limit=time_limit,
+                       complementarity="sos1").solve()
+    gap = "none (no feasible point)" if sos.gap is None or not sos.feasible else f"{100 * sos.gap:.0f} %"
+    print(f"     SOS1: status {sos.status} after {sos.runtime:.0f} s, gap {gap}; big-M: status {r.status} "
+          f"in {r.runtime:.1f} s")
     print(f"\n{sum(ok)}/{len(ok)} checks passed")
     return all(ok)
 
@@ -139,12 +145,64 @@ def congestion_split(q: dict, prices: dict, P_imp, P_exp, p_imp, p_exp) -> dict[
     return {cid: float((np.asarray(prices[cid]) - m) @ np.asarray(q[cid])) for cid in q}
 
 
+def contract_facts(com, C, meter) -> dict[str, float]:
+    """What the dual settlement of C leaves to share, and where a uniform price can hand it back (LP of C only).
+
+    C is a solved model C and meter the (unsolved) CommunityModel of C with the same contract terms. Returns the
+    highest internal price lambda^C of the day (DKK/kWh); the load the stiffest class (slope class 4) gives up in C,
+    sum_t d^-_it over the day (kWh); the export margin sum_t (xbar - lambda_t) P^exp_t, the most a uniform price can
+    hand back in the export hours, where no member reacts, with xbar = max_t p_imp_t + alpha the price bound of
+    PricingModel (DKK); and the rent B of C (DKK)."""
+    P_exp = np.maximum(0.0, C.feeder_import - sum(s["q"] for s in C.schedule.values()))
+    x_hi = meter.p_imp.max() + meter.alpha
+    stiff = [m.consumer_id for m in com.members if m.slope_class == 4]
+    return {"max lambda^C [DKK/kWh]": float(np.max(C.price)),
+            "L4 load reduced in C [kWh]": float(sum(C.schedule[c]["d_minus"].sum() for c in stiff)),
+            "export margin [DKK]": float((x_hi - C.price) @ P_exp),
+            "rent of C [DKK]": float(C.surplus)}
+
+
+#: Price schemes tested for the dispatch of C (fix_dispatch: an LP in the prices and the duals).
+FIXED_DISPATCH_CHECKS = (("BB, one price", dict(requirements="bb")),
+                         ("BB and IR, one price", dict(requirements="bb_ir")),
+                         ("BB and IR, per asset class", dict(requirements="bb_ir", price_groups="asset")),
+                         ("BB and IR, per member", dict(requirements="bb_ir", price_groups="member")))
+
+
+def facts(com, R, I, C, meter, results: dict, params=None) -> dict:
+    """The numbers of the base-case text that combine several models (saved by steps() to q2_facts.json).
+
+    room for IR      sum_i J^bench_i - J^{DP^BB}: what the members could gain together under budget balance, against R
+                     and against min(R, I); if it is negative no prices can satisfy IR (DKK)
+    equal refund     the rent of C returned in equal shares on top of the dual price: the share (DKK), how many members
+                     are still worse off than in R, and the worst of them with its loss (DKK)
+    sustainable      whether some prices of the scheme make the dispatch of C a best response of every member and meet
+                     the requirements (PricingModel with fix_dispatch=C, an LP); if not, the scheme costs welfare
+    and contract_facts() of the base case."""
+    out = dict(contract_facts(com, C, meter))
+    bb = results.get("DP^BB")
+    if bb is not None and bb.feasible:
+        out["room for IR against R [DKK]"] = R.cost["total"] - bb.cost["total"]
+        out["room for IR against min(R, I) [DKK]"] = (sum(min(R.member_cost[c], I.member_cost[c]) for c in R.member_cost)
+                                                      - bb.cost["total"])
+    share = C.surplus / len(com.members)
+    loss = {c: C.member_cost[c] - share - R.member_cost[c] for c in R.member_cost}       # > 0: worse off than in R
+    worst = max(loss, key=loss.get)
+    out.update({"equal refund [DKK per member]": share,
+                "worse off than R after the equal refund": sum(v > 1e-4 for v in loss.values()),
+                "largest loss after the equal refund": f"{worst} {loss[worst]:.2f} DKK"})
+    for label, kw in FIXED_DISPATCH_CHECKS:
+        r = PricingModel(com, fix_dispatch=C, time_limit=120, gurobi_params=params, **kw).solve()
+        out[f"dispatch of C sustainable: {label}"] = bool(r.feasible)
+    return out
+
+
 def steps(com, out_dir: Path, time_limit: float = 300, refine_time_limit: float = 150, variants: list | None = None,
           threads: int | None = None) -> pd.DataFrame:
     """The three steps of the pricing study on the base case (cap -> + BB -> + IR), the ways out of infeasibility, and
     the stricter IR benchmark RI. Saves q2_steps.csv (one row per variant), q2_members.csv (gain of every member),
-    q2_prices.csv (posted prices), q2_congestion.csv (congestion part of every payment) and the figures q2_prices and
-    q2_members (PNG and PDF) in out_dir."""
+    q2_prices.csv (posted prices), q2_congestion.csv (congestion part of every payment), q2_exposure.csv (exposure to
+    the members' ties), q2_facts.json (see facts()) and the figures q2_prices and q2_members (PNG and PDF) in out_dir."""
     R, I, C = (CommunityModel(com, m).solve() for m in ("R", "I", "C"))
     meter = CommunityModel(com, "C")                       # discounted meter prices of the contract
     params = {"Threads": threads} if threads else None
@@ -195,8 +253,10 @@ def steps(com, out_dir: Path, time_limit: float = 300, refine_time_limit: float 
                        "extra community cost, adverse [DKK]": adv["community cost J [DKK]"] - opt["community cost J [DKK]"]}
     exposure = pd.DataFrame(exposure).T
     exposure.index.name = "prices"
+    base_facts = facts(com, R, I, C, meter, results, params)
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "q2_facts.json").write_text(json.dumps(base_facts, indent=1, default=float), encoding="utf-8")
     table.round(4).to_csv(out_dir / "q2_steps.csv")
     members.round(3).to_csv(out_dir / "q2_members.csv")
     prices.round(4).to_csv(out_dir / "q2_prices.csv")
@@ -206,7 +266,8 @@ def steps(com, out_dir: Path, time_limit: float = 300, refine_time_limit: float 
     _plot_members(com, members, out_dir)
     print("\nThree steps\n", table.round(3).to_string(), "\n\nGain of each member against R [DKK]\n",
           members.round(2).to_string(), "\n\nCongestion part of each payment [DKK]\n", congestion.round(2).to_string(),
-          "\n\nExposure to the members' ties (joint readings over the day)\n", exposure.round(2).to_string(), sep="")
+          "\n\nExposure to the members' ties (joint readings over the day)\n", exposure.round(2).to_string(),
+          "\n\nFacts of the base case (q2_facts.json)\n", json.dumps(base_facts, indent=1, default=float), sep="")
     print(f"\nSaved to {out_dir}")
     return table
 
@@ -240,7 +301,8 @@ def sensitivity(com, out_dir: Path, values=CAP_FACTORS, dimension: str = "cap", 
         C = CommunityModel(com, "C", **terms).solve()
         base = {key: v, "cap [kW]": float(cap[0]), "V^C [DKK]": R.cost["total"] - C.cost["total"],
                 "rent of C [DKK]": C.surplus, "capped hours in C": int((C.feeder_import >= cap - 1e-6).sum()),
-                "worse off than R in C": sum(C.member_cost[i] > R.member_cost[i] + 1e-4 for i in C.member_cost)}
+                "worse off than R in C": sum(C.member_cost[i] > R.member_cost[i] + 1e-4 for i in C.member_cost),
+                **contract_facts(com, C, CommunityModel(com, "C", **terms))}
         start = None
         for name in SENSITIVITY_VARIANTS:
             print(f"{key} = {v}: solving {name} ...", flush=True)

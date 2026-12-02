@@ -1,7 +1,7 @@
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
-results/
+# results/ is part of the deliverable: the outputs behind every number of the report, the Q3 scenarios and the Q3 solver cache
 venv/
 .venv/
 .DS_Store
