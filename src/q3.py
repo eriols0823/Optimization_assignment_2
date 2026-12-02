@@ -145,19 +145,33 @@ def _certified(run: dict | None, kw: dict, tol: float = 1e-6) -> bool:
     return bool(ok)
 
 
+def _keep_start(run: dict, kw: dict, n: int, fallback: dict | None) -> dict:
+    """A model with no feasible point within its time limit keeps its MIP start (`fallback`, solved on the same
+    scenarios) if that start meets every constraint of the model in sample (_certified): its prices are then feasible.
+    Applied in the same way when the model is solved and when it is read from its cache file."""
+    same_sample = fallback is not None and fallback["row"].get("N") == n and fallback["name"] != "DP"
+    if run["prices"] is None and same_sample and _certified(fallback, kw):
+        print(f"[{_now()}]     {run['name']}: the start ({fallback['name']}) meets all its constraints in sample; kept",
+              flush=True)
+        run.update(prices=fallback["prices"], target=fallback["target"])
+        run["row"].update(status=f"start kept ({fallback['name']})", objective=fallback["row"].get("objective"))
+    return run
+
+
 def _solve(com, out_dir: Path, scenarios, name: str, kw: dict, time_limit: float, threads=None, start=None,
            penalty=None, reuse: bool = True, fallback: dict | None = None) -> dict:
     """Build and solve one named model, or read it from its cache file (q3_runs/). Returns a dict with the prices
     {group: x_t}, the price groups {consumer_id: group}, a row (status, gap, time, size) and the summary of the
-    metrics its MILP targets in sample (None if no feasible solution was found)."""
+    metrics its MILP targets in sample (None if no feasible solution was found). A cached run without a feasible point
+    is reused as such (delete its file to solve it again)."""
     penalty = _penalty(com, penalty)
     path = _run_file(out_dir, name, kw, scenarios, penalty, time_limit, threads)
-    if reuse and path.exists() and json.loads(path.read_text())["prices"] is not None:   # retry runs without prices
+    if reuse and path.exists():
         run = json.loads(path.read_text())
         run["name"], run["row"]["model"] = name, name
         run["prices"] = {g: np.array(x) for g, x in run["prices"].items()} if run["prices"] else None
         print(f"[{_now()}] {name} on {len(scenarios)} scenario(s): read from {path.name} ({run['row']['status']})", flush=True)
-        return run
+        return _keep_start(run, kw, len(scenarios), fallback)
     print(f"[{_now()}] Solving {name} on {len(scenarios)} scenario(s) (limit {time_limit:g} s) ...", flush=True)
     model = StochasticPricingModel(com, scenarios, time_limit=time_limit, gurobi_params=_params(threads),
                                    start_prices=start, penalty=penalty, **{**COMMON, **kw})
@@ -170,16 +184,10 @@ def _solve(com, out_dir: Path, scenarios, name: str, kw: dict, time_limit: float
     run = {"name": name, "row": row, "groups": model.group, "prices": r.prices if r.feasible else None,
            "target": summarize(r.records) if r.feasible else None,
            "violated": None if r.violated is None else r.violated.tolist()}
-    same_sample = fallback is not None and fallback["row"].get("N") == len(scenarios) and fallback["name"] != "DP"
-    if not r.feasible and same_sample and _certified(fallback, kw):
-        # no incumbent within the limit, but the start solution meets every constraint of this model: keep it
-        print(f"[{_now()}]     {name}: the start ({fallback['name']}) meets all its constraints in sample; kept", flush=True)
-        run.update(prices=fallback["prices"], target=fallback["target"])
-        row.update(status=f"start kept ({fallback['name']})", objective=fallback["row"].get("objective"))
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)        # the cache keeps the outcome of the MILP itself
     path.write_text(json.dumps({**run, "prices": {g: x.tolist() for g, x in r.prices.items()} if r.feasible else None},
                                indent=1, default=float))
-    return run
+    return _keep_start(run, kw, len(scenarios), fallback)
 
 
 def baseline(com, out_dir: Path, time_limit: float = TIME_LIMIT, threads=None, penalty=None) -> dict:
@@ -476,8 +484,33 @@ def _margin_frontier(com, out_dir, parameter, values, scen_in, scen_out, ev_in, 
     SDP^noDef_{B^min} of the report): SDP^margin is solved once as a MILP at the largest margin (starting from
     lambda^C, which keeps a large surplus in every scenario), then its response pattern is fixed and every margin is a
     linear program that minimizes the expected surplus (StochasticPricingModel.resolve_margin). Every point has the
-    same dispatch and only the prices, hence the surplus, change with B^min."""
+    same dispatch and only the prices, hence the surplus, change with B^min. The frontier is cached like every other
+    model (one file in q3_runs/ for all the margins): the MILP stops at its time limit, and another stopping point can
+    have another response pattern, hence another surplus."""
     values = sorted(values, reverse=True)
+    path = _run_file(out_dir, "SDP^margin frontier", {**VARIANTS["SDP^margin"], "margins": list(values)}, scen_in,
+                     None, time_limit, threads)
+    if path.exists():
+        runs = json.loads(path.read_text())["runs"]
+        for run in runs:
+            run["prices"] = {g: np.array(x) for g, x in run["prices"].items()} if run["prices"] else None
+        print(f"[{_now()}] SDP^margin frontier on {len(scen_in)} scenario(s): read from {path.name}", flush=True)
+    else:
+        runs = _solve_frontier(com, scen_in, values, time_limit, threads)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"runs": [{**run, "prices": {g: x.tolist() for g, x in run["prices"].items()}
+                                              if run["prices"] else None} for run in runs]}, indent=1, default=float))
+    for v, run in zip(values, runs):
+        rows.append(_evaluate(run, ev_in, ev_out, scen_in, scen_out, frames, extra={"bb_margin": v}))
+    table = pd.DataFrame(rows)
+    _write(out_dir, **{f"sweep_{parameter}": table})
+    _plot_sweep(table, "bb_margin", ("bb",), out_dir / f"q3_sweep_{parameter}", y="E[surplus]")
+    return table
+
+
+def _solve_frontier(com, scen_in, values, time_limit, threads) -> list[dict]:
+    """Solve SDP^margin as a MILP at the largest margin values[0], then one LP per margin with its response pattern
+    fixed (StochasticPricingModel.resolve_margin). One run dict per margin, as returned by _solve."""
     kw = {**COMMON, **VARIANTS["SDP^margin"], "bb_margin": values[0]}
     print(f"[{_now()}] Solving SDP^margin, bb_margin={values[0]:g} on {len(scen_in)} scenario(s) "
           f"(limit {time_limit:g} s), then one LP per margin ...", flush=True)
@@ -487,19 +520,17 @@ def _margin_frontier(com, out_dir, parameter, values, scen_in, scen_out, ev_in, 
     first = model.solve(complete_start=COMPLETE_START)
     print(f"[{_now()}]     {first.status}, {first.runtime:.0f} s, gap {first.gap}; {first.checks.get('surplus stage')}",
           flush=True)
+    runs = []
     for v in values:
         r = first if v == values[0] else model.resolve_margin(first, v, size)
-        run = {"name": f"SDP^margin, bb_margin={v:g}", "groups": model.group,
-               "prices": r.prices if r.feasible else None, "target": summarize(r.records) if r.feasible else None,
-               "row": {"model": f"SDP^margin, bb_margin={v:g}", "variant": model.variant, "N": len(scen_in),
-                       "status": r.status, "gap": first.gap, "runtime [s]": r.runtime, "objective": first.objective,
-                       "surplus stage": r.checks.get("surplus stage") if r.feasible else None,
-                       **{f"size {k}": val for k, val in size.items()}}}
-        rows.append(_evaluate(run, ev_in, ev_out, scen_in, scen_out, frames, extra={"bb_margin": v}))
-    table = pd.DataFrame(rows)
-    _write(out_dir, **{f"sweep_{parameter}": table})
-    _plot_sweep(table, "bb_margin", ("bb",), out_dir / f"q3_sweep_{parameter}", y="E[surplus]")
-    return table
+        runs.append({"name": f"SDP^margin, bb_margin={v:g}", "groups": model.group,
+                     "prices": r.prices if r.feasible else None, "target": summarize(r.records) if r.feasible else None,
+                     "row": {"model": f"SDP^margin, bb_margin={v:g}", "variant": model.variant, "N": len(scen_in),
+                             "status": r.status, "gap": first.gap, "runtime [s]": r.runtime,
+                             "objective": first.objective,
+                             "surplus stage": r.checks.get("surplus stage") if r.feasible else None,
+                             **{f"size {k}": val for k, val in size.items()}}})
+    return runs
 
 
 def conditions(com, out_dir: Path, model: str = "SDP^CC", n: int = 5, penalties=PENALTIES, uncertainty=UNCERTAINTY,

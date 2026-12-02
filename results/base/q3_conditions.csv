@@ -1,10 +1,10 @@
 penalty,uncertainty,model,status,out E[cost],VSS,CVaR0.9 cost,E[penalty],P(deficit),P(IR violated),P(cap exceeded),P(any violation)
 10,"wide [0.8, 1.2]",DP,optimal,378.891,0,416.521,3.22532,0.94,1,0.55,1
 10,"wide [0.8, 1.2]",SDP^E,time limit,377.024,1.86741,410.844,1.21554,0.25,1,0.06,1
-10,"wide [0.8, 1.2]",SDP^CC,time limit,,,,,,,,
+10,"wide [0.8, 1.2]",SDP^CC,start kept (SDP^E),377.024,1.86741,410.844,1.21554,0.25,1,0.06,1
 10,"narrow [0.9, 1.1]",DP,optimal,372.537,0,383.536,0.308925,0.68,1,0.28,1
-10,"narrow [0.9, 1.1]",SDP^E,optimal,372.537,-7.4786e-09,383.536,0.308925,0.7,1,0.28,1
-10,"narrow [0.9, 1.1]",SDP^CC,optimal,372.537,-7.4786e-09,383.536,0.308925,0.7,1,0.28,1
+10,"narrow [0.9, 1.1]",SDP^E,optimal,372.537,-7.47866e-09,383.536,0.308925,0.7,1,0.28,1
+10,"narrow [0.9, 1.1]",SDP^CC,optimal,372.537,-7.47866e-09,383.536,0.308925,0.7,1,0.28,1
 2,"wide [0.8, 1.2]",DP,optimal,374.466,0,399.192,11.1255,0.56,1,1,1
 2,"wide [0.8, 1.2]",SDP^E,time limit,374.466,-6.08304e-08,399.192,11.1255,0.7,1,1,1
 2,"wide [0.8, 1.2]",SDP^CC,time limit,,,,,,,,

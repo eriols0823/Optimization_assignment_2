@@ -45,7 +45,7 @@ Times are those of the laptop the report was made on (Intel i7-1065G7, 4 cores, 
 |---|---|---|---|---|
 | `python main.py --q1 validate` | $\mathcal R$ reproduces the reference values of the contract file (cost, import, peak; energy above the cap over all optimal schedules); central dispatch without contract equals the members alone; $\mathcal C$ never costs more than $\mathcal I$; $\lambda_t$ lies in the range set by the state of each hour; no simultaneous import and export | printed | 1.4 | < 1 min |
 | `python main.py --q1 base` | base case of $\mathcal R$, $\mathcal I$ and $\mathcal C$: costs and their parts, energy above the cap, members worse off | `q1_base_case.csv`, `q1_cost_parts.csv`, `q1_cost_change.csv`, `q1_drivers.csv` | 1.4 (base-case table) | < 1 min |
-| `python main.py --q1 sweep` | $\mathcal I$ and $\mathcal C$ for 31 cap factors $f$ x 20 discounts $\beta^{\mathrm{DSO}}$ (620 points) | `q1_sweep.csv`, figures `q1_sweep_earnings`, `q1_sweep_flexibility` | 1.5 | 15 min |
+| `python main.py --q1 sweep` | $\mathcal I$ and $\mathcal C$ for 31 cap factors $f$ x 20 discounts $\beta^{\mathrm{DSO}}$ (620 points) | `q1_sweep.csv`, figures `q1_sweep_earnings`, `q1_sweep_flexibility` | 1.5 | 5 min |
 | `python main.py --q1 settlement` | dual settlement of $\mathcal C$: payment, gain against $\mathcal R$ and $\mathcal I$ and flexibility of every member; $\lambda_t$, $\gamma_t$ and their range over all optimal duals; check $B=\sum_t\gamma_t\overline P^{\mathrm{DSO}}_t$ | `q1_settlement.csv`, `q1_internal_prices.csv`, figure `q1_settlement` | 1.6 | < 1 min |
 
 ### Question 2: dynamic pricing
@@ -63,18 +63,19 @@ Times are those of the laptop the report was made on (Intel i7-1065G7, 4 cores, 
 
 | Command | What it does | Outputs | Report | Time |
 |---|---|---|---|---|
-| `python main.py --q3 validate` | $\mathcal{SDP}$ with the expected scenario is $\mathcal{DP}$; limit case (identical scenarios, $\theta\to1$); exactness and best responses with $N=2$; size of the model against $N$ | `q3_size.csv` | 3.2.3 (size table), 3.4 | Q3VALIDATE |
+| `python main.py --q3 validate` | $\mathcal{SDP}$ with the expected scenario is $\mathcal{DP}$; limit case (identical scenarios, $\theta\to1$); exactness and best responses with $N=2$; size of the model against $N$ | `q3_size.csv` | 3.2.3 (size table), 3.4 | 12 min |
 | `python main.py --q3 scenarios` | draws and saves the in-sample and out-of-sample scenarios | `q3_scenarios.json`, `q3_scenarios.csv`, figure `q3_scenarios` | 3.1 | < 1 min |
-| `python main.py --q3 exposure` | the deterministic prices ($\mathcal{DP}$ at $\theta=1$) and $\lambda^{\mathcal C}$ on the 100 out-of-sample scenarios | `q3_baseline_prices.csv`, `q3_exposure.csv`, `q3_exposure_scenarios.csv`, figure `q3_exposure` | 3.5 | Q3EXPOSURE |
-| `python main.py --q3 compare --n 3 --time-limit 300` | $\mathcal{DP}$, $\mathcal{SDP}^{E}$, $\mathcal{SDP}^{\mathrm{CVaR}}$, $\mathcal{SDP}^{\mathrm{CC}}$ and $\mathcal{SDP}^{\mathrm{noDef}}$ in and out of sample | `q3_compare.csv`, `q3_compare_scenarios.csv`, `q3_compare_prices.csv`, figure `q3_compare` | 3.6 | Q3COMPARE |
-| `python main.py --q3 nstudy` | $\mathcal{SDP}^{E}$ for $N=1,2,3,5,10$ (nested scenarios, 900 s per MILP) | `q3_nstudy.csv`, figure `q3_nstudy` | 3.7 | Q3NSTUDY |
-| `python main.py --q3 sweep --n 3 --time-limit 300` | safety margin $B^{\min}$ of the budget from 40 to 0 DKK ($\mathcal{SDP}^{\mathrm{noDef}}_{B^{\min}}$): one MILP, then one LP per margin | `q3_sweep_margin.csv`, figure `q3_sweep_margin` | 3.8 | Q3MARGIN |
-| `python main.py --q3 sweep --parameter epsilon --n 3 --time-limit 300` | chance-constrained budget with $\varepsilon=0,1/3,2/3$ | `q3_sweep_epsilon.csv`, figure `q3_sweep_epsilon` | 3.8 | Q3EPS |
-| `python main.py --q3 conditions --n 3 --time-limit 300` | $\mathcal{DP}$, $\mathcal{SDP}^{E}$ and $\mathcal{SDP}^{\mathrm{CC}}$ for $\alpha^{\mathrm{DSO}}\in\{10,2\}$ and $\theta$ in $[0.8,1.2]$ or $[0.9,1.1]$ | `q3_conditions.csv`, figure `q3_conditions`, one `q3_compare_alpha<a>_<wide or narrow>*` set per cell, `q3_baseline_prices_alpha2.csv` | 3.9 | Q3COND |
+| `python main.py --q3 exposure` | the deterministic prices ($\mathcal{DP}$ at $\theta=1$) and $\lambda^{\mathcal C}$ on the 100 out-of-sample scenarios | `q3_baseline_prices.csv`, `q3_exposure.csv`, `q3_exposure_scenarios.csv`, figure `q3_exposure` | 3.5 | 1 min |
+| `python main.py --q3 compare --n 3 --time-limit 300` | $\mathcal{DP}$, $\mathcal{SDP}^{E}$, $\mathcal{SDP}^{\mathrm{CVaR}}$, $\mathcal{SDP}^{\mathrm{CC}}$ and $\mathcal{SDP}^{\mathrm{noDef}}$ in and out of sample | `q3_compare.csv`, `q3_compare_scenarios.csv`, `q3_compare_prices.csv`, figure `q3_compare` | 3.6 | 3 min |
+| `python main.py --q3 nstudy` | $\mathcal{SDP}^{E}$ for $N=1,2,3,5,10$ (nested scenarios, 900 s per MILP) | `q3_nstudy.csv`, figure `q3_nstudy` | 3.7 | 3 min |
+| `python main.py --q3 sweep --n 3 --time-limit 300` | safety margin $B^{\min}$ of the budget from 40 to 0 DKK ($\mathcal{SDP}^{\mathrm{noDef}}_{B^{\min}}$): one MILP at 40 DKK, then one LP per margin with its response pattern fixed | `q3_sweep_margin.csv`, figure `q3_sweep_margin` | 3.8 | 5 min |
+| `python main.py --q3 sweep --parameter epsilon_cap --n 3 --time-limit 300` | chance-constrained cap $\mathcal{SDP}^{\mathrm{CC}}$ with $\varepsilon=0,1/3,2/3$ (the prices found with $\varepsilon=1/3$ are discussed in 3.6) | `q3_sweep_epsilon_cap.csv`, figure `q3_sweep_epsilon_cap` | 3.6 | 3 min |
+| `python main.py --q3 conditions --n 3 --time-limit 300` | $\mathcal{DP}$, $\mathcal{SDP}^{E}$ and $\mathcal{SDP}^{\mathrm{CC}}$ for $\alpha^{\mathrm{DSO}}\in\{10,2\}$ and $\theta$ in $[0.8,1.2]$ or $[0.9,1.1]$ | `q3_conditions.csv`, figure `q3_conditions`, one `q3_compare_alpha<a>_<wide or narrow>*` set per cell, `q3_baseline_prices_alpha2.csv` | 3.9 | 8 min |
 
 Options of the Question 3 commands: `--n` (in-sample scenarios of compare, sweep and conditions), `--time-limit`
-(seconds per MILP, default 900), `--threads` (default: Gurobi's choice), `--parameter` (sweep: `margin`, `epsilon`,
-`epsilon_cap`, `cvar_weight`).
+(seconds per MILP, default 900), `--threads` (default: Gurobi's choice), `--parameter` (sweep: `margin`,
+`epsilon_cap`, and two studies that are not in the report, `epsilon` for a chance-constrained budget and
+`cvar_weight`).
 
 ### Notes on reproducibility
 
@@ -90,8 +91,10 @@ Options of the Question 3 commands: `--n` (in-sample scenarios of compare, sweep
   named after a hash of its configuration, scenarios, time limit and threads. The repository ships the cache of the
   report, so the Question 3 commands read the prices, re-evaluate them on the scenarios and rebuild every table and
   figure. Type the commands as above (`--time-limit 300`, no `--threads`), otherwise the key changes and the models
-  are solved again. Delete `q3_runs/` to solve everything from scratch (several hours). The margin sweep is the only
-  study that always solves its MILP (300 s) before its LPs.
+  are solved again. A cached model that found no feasible point within its limit is reused as such; if its MIP start
+  meets all its constraints in sample, that start is kept (status `start kept (...)`), exactly as when it was solved.
+  The margin sweep caches its whole frontier (the MILP and the LPs of every margin) in one file. Delete `q3_runs/` to
+  solve everything from scratch (several hours, and other stopping points of the time-limited MILPs).
 * **Seeds.** Question 3: in-sample seed 1 (nested: the first $N$ of one draw of 10), out-of-sample seed 1001 with 100
   scenarios, the same for every model (`SEED_IN`, `SEED_OUT`, `N_OUT` in `src/q3.py`). Question 2: Gurobi seeds 0, 1, 2.
 * The parameter values and solver settings of every experiment are listed in Appendix A of the report; in the code
@@ -165,9 +168,10 @@ saved as PNG and PDF. Files with more structure:
 * `q3_compare*.csv` (and `q3_nstudy.csv`, `q3_sweep_*.csv`): one row per model; the prefixes `target`, `in` and `out`
   are the metrics of the MILP's own solution, re-evaluated on the in-sample set and on the out-of-sample set.
   `*_scenarios.csv` has one row per model and scenario, `*_prices.csv` the posted prices.
-* `q3_runs/N<N>_<hash>.json`: the cache of the Q3 MILPs: `row` (status, gap, runtime, objective, bound, size),
-  `groups`, `prices` (24 values per price group), `target` (in-sample metrics) and `violated` (scenarios given up by a
-  chance constraint).
+* `q3_runs/N<N>_<hash>.json`: the cache of the Q3 MILPs, one file per model run by the commands of section 2:
+  `row` (status, gap, runtime, objective, bound, size), `groups`, `prices` (24 values per price group), `target`
+  (in-sample metrics) and `violated` (scenarios given up by a chance constraint). The file of the margin sweep holds
+  the list `runs`, one such entry per margin.
 
 ## 5. Input data
 
