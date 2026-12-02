@@ -21,10 +21,12 @@ import numpy as np
 import pandas as pd
 
 from src.models import CommunityModel
+from src.plotstyle import COLOR, GREY, INK, LIGHT, STYLE, TEXT_WIDTH_IN, save
 from src.pricing import PricingModel, best_response, pessimistic_import, tie_readings
 
 
 def _check(ok: bool, text: str) -> bool:
+    """Print one validation check as PASS or FAIL and return its outcome."""
     print(f"  [{'PASS' if ok else 'FAIL'}] {text}")
     return bool(ok)
 
@@ -73,8 +75,8 @@ def validate(com, time_limit: float = 300) -> bool:
 #   above cap X [kWh]      sum_t max(0, P_imp_t - cap_t)   DSO, reference 0
 #   budget B [DKK]         sum_i Pi_i - D                  manager, reference 0 (balanced), + = surplus kept
 #   worse off than R / I   members with J_i^DP > J_i^R / J_i^I                              members
-#   IR violation [DKK]     sum_i s_i (soft variants)       members, reference 0: what would have to be given up
-#   blocking members       members with s_i > 0
+#   IR violation [DKK]     sum_i sigma_i (soft variants)   members, reference 0: what would have to be given up
+#   blocking members       members with sigma_i > 0
 def _metrics(r, dp, R, I, C) -> dict:
     """One row of results for a solved variant r of DP (only the status if no solution was found)."""
     row = {"status": r.status, "time [s]": round(r.runtime, 1), "gap": r.gap}
@@ -328,7 +330,6 @@ def best_of_runs(tables: list[pd.DataFrame], key: str = "f", penalty: float = 1e
     feasible, so the best is a valid (tighter) upper bound. 'Best' is the variant's own objective: the community cost
     J, plus penalty x IR violation for the soft variants. A column 'run' records where each row comes from."""
     rows = pd.concat([t.assign(run=t["run"] if "run" in t else i) for i, t in enumerate(tables)], ignore_index=True)
-    rows = rows.replace({"variant": {"DP^BB,IR,asset,soft": "DP^BB,IR,asset"}})          # name used by older runs
     score = rows["J [DKK]"] + penalty * rows["IR violation [DKK]"].fillna(0.0)
     best = rows.assign(_score=score).sort_values("_score").drop_duplicates([key, "variant"])
     return best.drop(columns="_score").sort_values([key, "variant"]).reset_index(drop=True)
@@ -358,7 +359,8 @@ def discount_runs(com, out_dir: Path, runs: int = 3, time_limit: float = 300, th
     best = sensitivity_runs(com, out_dir, "discount", runs=runs, time_limit=time_limit, threads=threads)
 
     def cell(variant: str, column: str) -> dict:
-        sub = best[best["variant"] == variant].set_index("beta")
+        """{beta: value of `column` for `variant`, with '*' when the MILP was solved to optimality}."""
+        sub =best[best["variant"] == variant].set_index("beta")
         return {b: f"{sub.loc[b, column]:.2f}{'*' if sub.loc[b, 'status'] == 'optimal' else ''}" for b in sub.index}
     base = best.drop_duplicates("beta").set_index("beta")
     table = pd.DataFrame({"V^C [DKK]": base["V^C [DKK]"].round(1), "rent of C [DKK]": base["rent of C [DKK]"].round(1),
@@ -373,7 +375,7 @@ def discount_runs(com, out_dir: Path, runs: int = 3, time_limit: float = 300, th
 def infeasibility(com, out_dir: Path, time_limit: float = 7200, threads: int | None = None) -> dict:
     """Try to prove that one price per hour cannot meet budget balance and IR on the base case.
 
-    Solves the phase-1 problem 'minimize the total IR violation sum_i s_i' under budget balance. Its best bound is a
+    Solves the phase-1 problem 'minimize the total IR violation sum_i sigma_i' under budget balance. Its best bound is a
     valid lower bound on the violation of ANY uniform prices: a positive bound proves infeasibility, and the best
     point found is the smallest violation known. Saves q2_infeasibility.json."""
     params = {"MIPFocus": 3}
@@ -393,10 +395,6 @@ def infeasibility(com, out_dir: Path, time_limit: float = 7200, threads: int | N
 
 
 # ----------------------------------------------------------------------------------------------------- figures
-from src.plotstyle import BLUE, COLOR, GREY, INK, LIGHT, RED, STYLE, TEXT_WIDTH_IN  # noqa: F401 (q3 imports some)
-from src.plotstyle import save as _save  # noqa: E402
-
-
 def _first(columns, *names):
     """The first of `names` that is a column (the refined variant when it exists, else the plain one)."""
     return next((n for n in names if n in columns), None)
@@ -428,7 +426,7 @@ def _plot_prices(prices: pd.DataFrame, C, out_dir: Path) -> None:
         handles.append(Patch(facecolor="#efeee9", edgecolor=LIGHT, label="hours at the cap in $\\mathcal{C}$"))
         ax.set_xlabel("Hour"); ax.set_ylabel("Price [DKK/kWh]"); ax.set_xlim(-0.5, 23.5); ax.set_ylim(0, None)
         ax.legend(handles=handles, frameon=False, ncol=2, loc="upper left")
-        _save(fig, out_dir / "q2_prices")
+        save(fig, out_dir / "q2_prices")
 
 
 #: Order of the members in every figure, as in Question 1: asset class (none, PV, battery, PV and battery), then slope.
@@ -436,6 +434,7 @@ ASSET_ORDER = {"none": 0, "PV": 1, "B": 2, "PVB": 3}
 
 
 def _asset(member) -> str:
+    """Asset class of a member: "none", "PV", "B" or "PVB" (the price groups of price_groups="asset")."""
     return ("PV" if member.has_pv else "") + ("B" if member.has_battery else "") or "none"
 
 
@@ -456,7 +455,7 @@ def _plot_members(com, members: pd.DataFrame, out_dir: Path) -> None:
                   (_first(members.columns, "DP^BB,reg", "DP^BB"), dict(marker="s", ls="none", mfc="none", mec=COLOR["DP^BB"], mew=1.3, markersize=7),
                    r"$\mathcal{DP}^{\mathrm{BB}}$, one price"),
                   ("DP^BB,IR,soft", dict(marker="D", ls="none", color=COLOR["soft"]), r"$\mathcal{DP}^{\mathrm{BB,IR,soft}}$, one price"),
-                  (_first(members.columns, "DP^BB,IR,asset,fair,reg", "DP^BB,IR,asset", "DP^BB,IR,asset,soft"),
+                  (_first(members.columns, "DP^BB,IR,asset,fair,reg", "DP^BB,IR,asset"),
                    dict(marker="^", ls="none", color=COLOR["asset"]), r"$\mathcal{DP}^{\mathrm{BB,IR}}$, per asset class, fair")]
         for col, style, label in series:
             if col in members:
@@ -468,7 +467,7 @@ def _plot_members(com, members: pd.DataFrame, out_dir: Path) -> None:
         ax.invert_yaxis(); ax.grid(axis="x", color="#e1e0dc", lw=0.6); ax.set_axisbelow(True)
         ax.set_xlabel(r"Gain against $\mathcal{R}$, $J^{\mathcal{R}}_i-J_i$ [DKK/day]")
         fig.legend(frameon=False, loc="outside lower center", ncol=2)
-        _save(fig, out_dir / "q2_members")
+        save(fig, out_dir / "q2_members")
 
 
 def plot_sensitivity(table: pd.DataFrame, out_dir: Path, key: str = "f") -> None:
@@ -479,8 +478,7 @@ def plot_sensitivity(table: pd.DataFrame, out_dir: Path, key: str = "f") -> None
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    table = table.replace({"variant": {"DP^BB,IR,asset,soft": "DP^BB,IR,asset"}})   # name used by older runs
-    rent = table.drop_duplicates(key).sort_values(key)
+    rent =table.drop_duplicates(key).sort_values(key)
     with plt.rc_context(STYLE):
         fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(0.7 * TEXT_WIDTH_IN, 3.9), layout="constrained")
         for name, color, marker, label in (("DP^BB", COLOR["DP^BB"], "s", r"$\mathcal{DP}^{\mathrm{BB}}$"),
@@ -492,7 +490,7 @@ def plot_sensitivity(table: pd.DataFrame, out_dir: Path, key: str = "f") -> None
                 bottom.plot(sub[key], sub["IR violation [DKK]"], marker=marker, ms=4, lw=1.2, color=color)
         bottom.plot(rent[key], rent["rent of C [DKK]"] / 10, color=COLOR["C"], ls=":", lw=1.2,
                     label=r"congestion rent of $\mathcal{C}$ / 10")
-        # summing IR over the members under budget balance: sum_i s_i >= J^DP - J^R >= -V^C, for any price scheme
+        # summing IR over the members under budget balance: sum_i sigma_i >= J^DP - J^R >= -V^C, for any price scheme
         bottom.plot(rent[key], np.maximum(0.0, -rent["V^C [DKK]"]), color=INK, ls="--", lw=0.9,
                     label=r"lower bound $\max(0,-V^{\mathcal{C}})$, any prices")
         v, k = rent["V^C [DKK]"].to_numpy(), rent[key].to_numpy()
@@ -518,7 +516,7 @@ def plot_sensitivity(table: pd.DataFrame, out_dir: Path, key: str = "f") -> None
             from matplotlib.patches import Patch
             handles.append(Patch(facecolor="#f3dcdb", label=r"$V^{\mathcal{C}}<0$: no prices can meet IR"))
         fig.legend(handles=handles, frameon=False, loc="outside lower center", ncol=2)
-        _save(fig, out_dir / ("q2_sensitivity" if key == "f" else "q2_sensitivity_discount"))
+        save(fig, out_dir / ("q2_sensitivity" if key == "f" else "q2_sensitivity_discount"))
 
 
 def indifference(com, out_dir: Path) -> pd.DataFrame:

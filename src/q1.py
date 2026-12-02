@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from gurobipy import GRB
 
 from src.models import CommunityModel
 from src.plotstyle import COLOR, GREY, GRID, INK, LIGHT, RED, STYLE, TEXT_WIDTH_IN, save
@@ -22,6 +23,7 @@ CAP_FACTORS = np.round(np.arange(1.0, 4.001, 0.1), 2)    # f in cap = f * E^R / 
 
 
 def _check(ok: bool, text: str) -> bool:
+    """Print one validation check as PASS or FAIL and return its outcome."""
     print(f"  [{'PASS' if ok else 'FAIL'}] {text}")
     return bool(ok)
 
@@ -32,8 +34,6 @@ def exceedance_range(com, tol: float = 1e-6) -> tuple[float, float]:
     With a linear disutility a member's optimum is a set, so the members' costs are unique but their schedules, and
     hence X^R, are not. Every member keeps its own optimal cost (within tol); the lowest X^R is then an LP, the
     highest a small MILP (one binary per hour for max(0, import - cap))."""
-    import gurobipy as gp
-    from gurobipy import GRB
     out = []
     for sense in (GRB.MINIMIZE, GRB.MAXIMIZE):
         mod = CommunityModel(com, "R")
@@ -149,6 +149,7 @@ def base_case(com, out_dir: Path) -> pd.DataFrame:
     R, I = res["R"], res["I"]
 
     def worse_off(r, ref):
+        """Number of members whose cost in r is higher than in the reference model ref."""
         return sum(r.member_cost[cid] > ref.member_cost[cid] + 1e-6 for cid in r.member_cost)
 
     summary = pd.DataFrame({
@@ -225,6 +226,7 @@ def sweep(com, out_dir: Path) -> pd.DataFrame:
 def _print_sweep_summary(points: pd.DataFrame) -> None:
     """Per cap factor: the smallest discount at which C and I beat R, and the flexibility at the base discount."""
     def first_beta(group, column):
+        """Smallest discount at which `column` (a gain against R) is positive, None if it never is."""
         positive = group[group[column] > 1e-6]
         return positive["beta"].min() if len(positive) else None
 
@@ -311,6 +313,7 @@ ASSETS = ("no asset", "PV", "battery", "PV and battery")
 
 
 def _asset(member) -> str:
+    """Asset class of a member, as in ASSETS."""
     if member.has_pv:
         return "PV and battery" if member.has_battery else "PV"
     return "battery" if member.has_battery else "no asset"
@@ -374,7 +377,8 @@ def settlement(com, out_dir: Path) -> pd.DataFrame:
 
 
 def _print_settlement(table: pd.DataFrame, hours: pd.DataFrame, R, C) -> None:
-    gains = ["V_C [DKK]", "V_I [DKK]", "F_C [kWh]"]
+    """Print the settlement tables and check the budget identity B = sum_t gamma_t cap_t and the uniqueness of payments."""
+    gains =["V_C [DKK]", "V_I [DKK]", "F_C [kWh]"]
     V_C = R.cost["total"] - C.cost["total"]
     rent = float(C.cap_price @ C.cap)
     dso_bill = C.cost["energy"] + C.cost["tariffs"] + C.cost["penalty"]

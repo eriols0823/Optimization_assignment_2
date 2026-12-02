@@ -11,13 +11,15 @@ studies of the number of scenarios N, of the protection parameter and of the con
                                      no deficit in any scenario) on the same in-sample and
                                      out-of-sample scenarios (metrics side by side, distributions, solution times)
     python main.py --q3 nstudy       SDP^E for several N (nested scenarios, same out-of-sample set): convergence and cost
-    python main.py --q3 sweep        the protection parameter (epsilon of SDP^CC, or the CVaR weight) in and out of sample
+    python main.py --q3 sweep        the protection parameter (the safety margin B^min of the budget, the default; or
+                                     --parameter epsilon, epsilon_cap, cvar_weight) in and out of sample
     python main.py --q3 conditions   baseline, SDP^E and one protective variant for two penalty levels and two levels of
                                      uncertainty: the value of the stochastic solution behind the recommendation
 
-Every command writes q3_<name>.csv tables and q3_<name> figures (PNG and PDF) to results/<community>/. The deterministic
-prices are solved once and reused (q3_baseline_prices*.csv); delete that file to solve them again. Seeds: in-sample
-SEED_IN (nested draws: the first N scenarios of one draw), out-of-sample SEED_OUT, the same for every model compared.
+Every command writes q3_<name>.csv tables and q3_<name> figures (PNG and PDF) to results/<community>/. Every solved
+MILP is cached in results/<community>/q3_runs/ (one JSON file per model, keyed on its configuration, scenarios, time
+limit and threads), so a command re-evaluates the cached prices; delete q3_runs/ to solve the models again. Seeds:
+in-sample SEED_IN (nested draws: the first N scenarios of one draw), out-of-sample SEED_OUT, the same for every model.
 """
 from __future__ import annotations
 
@@ -30,9 +32,9 @@ import numpy as np
 import pandas as pd
 
 from src.models import CommunityModel
+from src.plotstyle import BLUE, COLOR, GREY, GRID, INK, LIGHT, RED, STYLE, TEXT_WIDTH_IN, save
 from src.pricing import PricingModel
-from src.q2 import BLUE, GREY, INK, LIGHT, RED, _check, _save
-from src.plotstyle import COLOR, GRID, STYLE, TEXT_WIDTH_IN, save
+from src.q2 import _check
 from src.stochastic import (Evaluator, Scenario, StochasticPricingModel, draw_scenarios, expected_scenario, kkt_size,
                             summarize, uncertainty_spec)
 
@@ -58,11 +60,11 @@ VARIANTS = {
     "SDP^CC": dict(constraints="chance", protect=("cap",), epsilon=0.1),                # chance-constrained cap
     "SDP^noDeficit": dict(constraints="scenario", protect=("bb",), surplus_weight=SURPLUS_WEIGHT),   # no deficit, ever
     "SDP^CCBB": dict(constraints="chance", protect=("bb",), epsilon=0.0, surplus_weight=SURPLUS_WEIGHT),  # w.p. 1-eps
-    "SDP^margin": dict(constraints="scenario", protect=("bb",), bb_margin=0.0, min_surplus=True),  # surplus >= m
+    "SDP^margin": dict(constraints="scenario", protect=("bb",), bb_margin=0.0, min_surplus=True),  # B_s >= B^min
 }
 COMPARE = ("SDP^E", "SDP^CVaR", "SDP^CC", "SDP^noDeficit")
 SWEEPS = {        # name: (variant, parameter, values), ordered so that each solution is feasible for the next value
-    "margin": ("SDP^margin", "bb_margin", (40.0, 20.0, 10.0, 5.0, 0.0)),   # safety margin of the budget (DKK), default
+    "margin": ("SDP^margin", "bb_margin", (40.0, 20.0, 10.0, 5.0, 0.0)),   # safety margin B^min of the budget (DKK)
     "epsilon": ("SDP^CCBB", "epsilon", (0.0, 1 / 3, 2 / 3)),  # deficit allowed in eps of the scenarios (N = 3: 1/N steps)
     "epsilon_cap": ("SDP^CC", "epsilon", (0.0, 1 / 3, 2 / 3)),  # cap: not binding at N = 3 (SDP^E meets it in sample)
     "cvar_weight": ("SDP^CVaR", "cvar_weight", (0.0, 0.25, 0.5, 0.75, 1.0)),
@@ -79,10 +81,12 @@ GUROBI_Q3 = {"MIPFocus": 1}   # the MILPs of Question 3 often stop at their limi
 
 
 def _params(threads):
+    """Gurobi parameters of every Q3 MILP: GUROBI_Q3, plus the number of threads if given."""
     return {**GUROBI_Q3, **({"Threads": threads} if threads else {})}
 
 
 def _now() -> str:
+    """Clock time for the progress messages."""
     return time.strftime("%H:%M:%S")
 
 
@@ -108,6 +112,7 @@ def _reference_energy(sc: Scenario) -> float:
 
 
 def _evaluator(com, scenarios, penalty=None) -> Evaluator:
+    """Evaluator of posted prices on `scenarios`, with the IR benchmark of COMMON."""
     return Evaluator(com, scenarios, COMMON.get("ir_benchmark", "R"), penalty=penalty)
 
 
@@ -213,6 +218,7 @@ def _frame(records: list[dict], scenarios: list[Scenario], model: str, sample: s
 
 
 def _prefixed(summary: dict | None, prefix: str) -> dict:
+    """The metrics of summarize() with a prefix ("target", "in", "out") on every key."""
     return {f"{prefix} {k}": v for k, v in (summary or {}).items()}
 
 
@@ -237,6 +243,7 @@ def _evaluate(run: dict, ev_in, ev_out, scen_in, scen_out, frames, label: str | 
 
 
 def _write(out_dir: Path, **tables) -> None:
+    """Save every table as q3_<name>.csv in out_dir."""
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, table in tables.items():
         table.to_csv(out_dir / f"q3_{name}.csv", index=False, float_format="%.6g")
@@ -338,7 +345,7 @@ def scenarios(com, out_dir: Path) -> pd.DataFrame:
     ax.axvline(base, color=INK, lw=2, ls="--", label=r"expected scenario ($\theta=1$)")
     ax.set_xlabel("Daily reference energy of the community [kWh]"); ax.set_ylabel("Scenarios")
     ax.legend(frameon=False, fontsize=8)
-    _save(fig, out_dir / "q3_scenarios")
+    save(fig, out_dir / "q3_scenarios")
     return table
 
 
@@ -424,12 +431,12 @@ def nstudy(com, out_dir: Path, values=N_STUDY, model: str = "SDP^E", seeds=(SEED
 
 def sweep(com, out_dir: Path, parameter: str = "margin", values=None, n: int = N_IN, time_limit: float = TIME_LIMIT,
           threads=None) -> pd.DataFrame:
-    """The parameter that sets how much a model protects (SWEEPS: the safety margin of the budget in SDP^margin, the
-    default, which starts from lambda^C (a large surplus in every scenario) and decreases; epsilon of the
-    chance-constrained budget SDP^CCBB; epsilon of the chance-constrained cap; or the CVaR weight), with DP, SDP^E and, for the budget, SDP^noDeficit
-    as references, on the same in-sample and out-of-sample scenarios. The values are solved in ascending order, each
-    starting from the previous solution (feasible for a larger value); the first starts from the most protective
-    reference. Saves q3_sweep_<name>.csv and the figure q3_sweep_<name> (expected cost against the protected risk)."""
+    """The parameter that sets how much a model protects (SWEEPS): the safety margin B^min of the budget in SDP^margin
+    (the default, see _margin_frontier), epsilon of the chance-constrained budget SDP^CCBB, epsilon of the
+    chance-constrained cap, or the CVaR weight. DP, SDP^E and, for the budget, SDP^noDeficit are the references, on the
+    same in-sample and out-of-sample scenarios. The values are solved in the order of SWEEPS, each starting from the
+    previous solution (feasible for the next value). Saves q3_sweep_<name>.csv and the figure q3_sweep_<name>
+    (expected cost, or expected surplus for the margin, against the protected risk)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     model, kwname, default = SWEEPS[parameter]
     values = values or default
@@ -451,10 +458,7 @@ def sweep(com, out_dir: Path, parameter: str = "margin", values=None, n: int = N
                                 time_limit, threads)
     swept = [(f"{model}, {kwname}={v:g}", {**VARIANTS[model], kwname: v}) for v in values]
     for name, kw in [(r, VARIANTS[r]) for r in refs] + swept:
-        if name == swept[0][0] and kwname == "bb_margin":
-            # the largest margin starts from the dual prices of C, which keep a large surplus in every scenario
-            start, previous = CommunityModel(com, "C").solve().price, None
-        run = _solve(com, out_dir, scen_in, name, kw, time_limit, threads, start=start, fallback=previous)
+        run =_solve(com, out_dir, scen_in, name, kw, time_limit, threads, start=start, fallback=previous)
         if run["prices"] is not None:
             start, previous = _start(run), run   # the next model starts from this solution
         rows.append(_evaluate(run, ev_in, ev_out, scen_in, scen_out, frames, extra={kwname: kw.get(kwname)}))
@@ -468,10 +472,11 @@ def sweep(com, out_dir: Path, parameter: str = "margin", values=None, n: int = N
 
 def _margin_frontier(com, out_dir, parameter, values, scen_in, scen_out, ev_in, ev_out, frames, rows, dp, time_limit,
                      threads) -> pd.DataFrame:
-    """Sweep of the safety margin m of the budget: SDP^margin is solved once as a MILP at the largest margin (starting
-    from lambda^C, which keeps a large surplus in every scenario), then its response pattern is fixed and every margin
-    is a linear program that minimizes the expected surplus (StochasticPricingModel.resolve_margin). Every point has
-    the same dispatch and only the prices, hence the surplus, change with m."""
+    """Sweep of the safety margin B^min of the budget (B_s >= B^min in every in-sample scenario, the variant
+    SDP^noDef_{B^min} of the report): SDP^margin is solved once as a MILP at the largest margin (starting from
+    lambda^C, which keeps a large surplus in every scenario), then its response pattern is fixed and every margin is a
+    linear program that minimizes the expected surplus (StochasticPricingModel.resolve_margin). Every point has the
+    same dispatch and only the prices, hence the surplus, change with B^min."""
     values = sorted(values, reverse=True)
     kw = {**COMMON, **VARIANTS["SDP^margin"], "bb_margin": values[0]}
     print(f"[{_now()}] Solving SDP^margin, bb_margin={values[0]:g} on {len(scen_in)} scenario(s) "
@@ -669,7 +674,7 @@ def _plot_sweep(table: pd.DataFrame, parameter: str, protect, path: Path, y: str
             ax.scatter(r[f"out {x}"], r[f"out {y}"], marker=marker, s=60, color=INK, zorder=3, label=f"{name}, out of sample")
     ax.set_xlabel(f"{x} [DKK]" if "cost" in x else f"{x} (share of scenarios)"); ax.set_ylabel({"E[cost]": "Expected community cost [DKK]", "E[surplus]": "Expected surplus kept by the manager [DKK]"}.get(y, y))
     ax.grid(color="#e1e0dc", lw=0.8); ax.set_axisbelow(True); ax.legend(frameon=False, fontsize=8)
-    _save(fig, path)
+    save(fig, path)
 
 
 def _plot_conditions(table: pd.DataFrame, path: Path) -> None:
@@ -699,4 +704,4 @@ def _plot_conditions(table: pd.DataFrame, path: Path) -> None:
     bottom.legend(frameon=False, fontsize=8, ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.25))
     for ax in (top, bottom):
         ax.grid(axis="y", color="#e1e0dc", lw=0.8); ax.set_axisbelow(True)
-    _save(fig, path)
+    save(fig, path)

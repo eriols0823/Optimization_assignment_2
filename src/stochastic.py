@@ -24,7 +24,7 @@ Variants (superscripts of the report), one switch at a time:
   requirements, bb, ir_benchmark, ir_soft, price_groups, price_bounds, contract terms: as in PricingModel (Question 2).
   The IR benchmark J_is^bench is computed in every scenario (model R, I or the better of the two, on that scenario).
 
-Evaluation (in-sample and out-of-sample): evaluate_prices() fixes the posted prices and, in every scenario, lets every
+Evaluation (in-sample and out-of-sample): Evaluator.evaluate() fixes the posted prices and, in every scenario, lets every
 member respond with its own LP. A member's best response is a set (linear costs), so the response that is reported is the
 one that is best for the community among all the members' optimal responses (optimistic, as in the single-level model):
 one LP per scenario, min community cost s.t. every member at its own optimal cost.
@@ -143,6 +143,7 @@ class StochasticResult:
 
     @property
     def feasible(self) -> bool:
+        """True if the solver returned at least one feasible point."""
         return self.objective is not None
 
 
@@ -156,18 +157,20 @@ class StochasticPricingModel:
     protect        properties that "scenario" or "chance" applies to: any of "bb", "ir", "cap"
     requirements   "cap", "bb" or "bb_ir"; bb "eq" or "geq" (default: "eq" in expectation, "geq" (no deficit) when
                    budget balance is protected per scenario: one price vector cannot balance every scenario exactly)
-    ir_benchmark   "R", "I" or "RI", computed in every scenario; ir_soft: IR violations s_i >= 0 (in expectation) or
-                   s_is >= 0 (per scenario, when IR is protected in "scenario" mode) at ir_penalty DKK per DKK
+    ir_benchmark   "R", "I" or "RI", computed in every scenario; ir_soft: IR violations sigma_i >= 0 (in expectation)
+                   or sigma_is >= 0 (per scenario, when IR is protected in "scenario" mode) at ir_penalty DKK per DKK
     price_groups, price_bounds, discount, penalty, cap, complementarity, big_m_dual, no_waste, time_limit, mip_gap,
     warm_start, start_prices, welfare_bound, gurobi_params: as in PricingModel.
-    bb_margin      DKK: a protected budget must show at least this surplus in every protected scenario (default 0)
+    bb_margin      B^min (DKK): a protected budget must show at least this surplus in every protected scenario (default 0)
     min_surplus    second stage after the MILP: fix every binary (the members' response pattern and the meter), keep
                    the expected cost within 1e-3 DKK of the MILP's, and minimize the expected surplus; with the binaries
                    fixed this is a linear program, solved exactly (the manager collects no more than it needs)
     surplus_weight DKK per DKK of expected surplus added to the objective (default 0). With budget balance as an
                    inequality the welfare objective ignores the surplus, which is then arbitrary; a small weight picks,
-                   among the (nearly) cheapest prices, those that collect no more than needed. The welfare bound is written per
-    scenario, J_s >= J_s^C (C solved on scenario s), and the MIP start uses lambda^C of the expected scenario.
+                   among the (nearly) cheapest prices, those that collect no more than needed.
+
+    The welfare bound is written per scenario, J_s >= J_s^C (C solved on scenario s), and the MIP start uses lambda^C of
+    the expected scenario.
     """
 
     def __init__(self, com, scenarios: list[Scenario], objective: str = "expected", cvar_alpha: float = 0.9,
@@ -287,7 +290,7 @@ class StochasticPricingModel:
         if surplus_weight:                   # tie-break: a non-profit manager collects no more than it needs
             objective = objective + surplus_weight * gp.quicksum(
                 self.pi[s] * (self.payments[s] - self.dso_bill[s]) for s in range(N))
-        if self.slack:                       # soft IR: s_i in expectation, or E[s_is] per scenario
+        if self.slack:                       # soft IR: sigma_i in expectation, or E[sigma_is] per scenario
             objective = objective + ir_penalty * gp.quicksum(
                 (self.pi[key[1]] if isinstance(key, tuple) else 1.0) * v for key, v in self.slack.items())
         m.setObjective(objective, GRB.MINIMIZE)
@@ -306,6 +309,7 @@ class StochasticPricingModel:
             m.addConstr((self.z[s].item() == 0) >> temp, name=name)
 
     def _budget_balance(self):
+        """Budget balance in expectation, or per protected scenario (= D_s, or >= D_s + B^min with bb="geq")."""
         if self.requirements == "cap":
             return
         m, N = self.gurobi, self.N
@@ -321,6 +325,7 @@ class StochasticPricingModel:
             m.addConstr(e_pay == e_bill if self.bb == "eq" else e_pay >= e_bill, name="BB")
 
     def _individual_rationality(self):
+        """IR of every member in expectation, or per protected scenario; soft (slack sigma) if ir_soft."""
         if self.requirements != "bb_ir":
             return
         m, N = self.gurobi, self.N
@@ -328,7 +333,7 @@ class StochasticPricingModel:
             if "ir" in self.protect:
                 for s in range(N):
                     if self.ir_soft:
-                        self.slack[(cid, s)] = m.addVar(name=f"s_{cid}_{s}")
+                        self.slack[(cid, s)] = m.addVar(name=f"sigma_{cid}_{s}")
                         m.addConstr(self.J[s][cid] <= self.benchmark[s][cid] + self.slack[(cid, s)], name=f"IR_{cid}_{s}")
                     else:
                         self._guarded(s, self.J[s][cid] <= self.benchmark[s][cid], f"IR_{cid}_{s}")
@@ -336,7 +341,7 @@ class StochasticPricingModel:
                 e_J = gp.quicksum(self.pi[s] * self.J[s][cid] for s in range(N))
                 e_bench = float(sum(self.pi[s] * self.benchmark[s][cid] for s in range(N)))
                 if self.ir_soft:
-                    self.slack[cid] = m.addVar(name=f"s_{cid}")
+                    self.slack[cid] = m.addVar(name=f"sigma_{cid}")
                     m.addConstr(e_J <= e_bench + self.slack[cid], name=f"IR_{cid}")
                 else:
                     m.addConstr(e_J <= e_bench, name=f"IR_{cid}")
@@ -365,6 +370,7 @@ class StochasticPricingModel:
         return name
 
     def size(self) -> dict[str, int]:
+        """Number of scenarios, members, variables, binaries, complementarity pairs and constraints of the MILP."""
         m = self.gurobi
         m.update()
         return {"scenarios": self.N, "members": len(self.members), "variables": m.NumVars, "binaries": m.NumBinVars,
@@ -597,12 +603,6 @@ def respond(com, scenario: Scenario, member_price: dict, model, tol: float = 1e-
     net = sum(sch["q"] for sch in schedule.values())
     P_imp, P_exp = np.maximum(net, 0.0), np.maximum(-net, 0.0)
     return schedule, own_value, P_imp, P_exp, np.maximum(P_imp - model.cap, 0.0), "own LP"
-
-
-def evaluate_prices(com, prices, scenarios: list[Scenario], groups: dict[str, str] | str = "uniform",
-                    ir_benchmark: str | None = "R", discount=None, penalty=None, cap=None) -> list[dict]:
-    """One-call version of Evaluator(com, scenarios, ...).evaluate(prices, groups)."""
-    return Evaluator(com, scenarios, ir_benchmark, discount, penalty, cap).evaluate(prices, groups)
 
 
 def kkt_size(member, price_max: float = 12.625) -> dict[str, int]:

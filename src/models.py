@@ -51,6 +51,7 @@ class Result:
 
     @property
     def hours_above_cap(self) -> int:
+        """Number of hours in which the import at the feeder exceeds the cap."""
         return int((self.feeder_import > self.cap + 1e-6).sum())
 
     @property

@@ -1,4 +1,4 @@
-# Conda environment for Assignment 2. Create and activate with:
+# Conda environment. Create and activate with:
 #   conda env create -f environment.yaml
 #   conda activate 46750-a2
 # A Gurobi licence is needed on top of the package - see README.md.
@@ -8,12 +8,9 @@ channels:
   - gurobi
   - conda-forge
 dependencies:
-  - python=3.11
+  - python=3.12
   - gurobi::gurobi>=11.0
   - numpy>=1.26
   - scipy>=1.11
   - pandas>=2.1
   - matplotlib>=3.8
-  # Optional: notebooks
-  - jupyterlab>=4.2
-  - ipykernel>=6.29

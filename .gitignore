@@ -1,22 +1,12 @@
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
-# results/ is part of the deliverable: the outputs behind every number of the report, the Q3 scenarios and the Q3 solver cache
 venv/
 .venv/
 .DS_Store
 
-# LaTeX build files (the report sources live in Report_LaTeX/)
-*.aux
+# Gurobi log files (the models run silently, but a log may be written when debugging)
 *.log
-*.out
-*.toc
-*.nlo
-*.nls
-*.ilg
-*.bbl
-*.blg
-*.fls
-*.fdb_latexmk
-*.synctex.gz
-Report_LaTeX/_xetest.*
+
+# results/ is part of the deliverable: the outputs behind every number of the report, the Q3 scenarios and the Q3
+# solver cache, so it is NOT ignored

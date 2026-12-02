@@ -17,7 +17,7 @@ Variants (superscripts of the report), one switch at a time:
                  "bb"     DP^BB      + budget balance:            sum_i Pi_i = D        (bb="eq")  or >= D (bb="geq")
                  "bb_ir"  DP^BB,IR   + individual rationality:    J_i^DP <= J_i^bench   for every member i
   ir_benchmark   "R", "I" or "RI" (the better of the two for each member)
-  ir_soft        True: IR_i may be violated by s_i >= 0 at the price ir_penalty DKK per DKK (the blocking members)
+  ir_soft        True: IR_i may be violated by sigma_i >= 0 at the price ir_penalty DKK per DKK (the blocking members)
   price_groups   "uniform" (one price per hour, the assignment's DP), "asset" (one per asset class), "member"
                  (one per member), or a dict {consumer_id: group}: price discrimination as a way out of infeasibility
   price_bounds   "wide" (0 <= x_t <= max_t p_imp_t + alpha) or "lambdaC" (p_exp_t <= x_t <= p_imp_t + alpha, the range of
@@ -34,7 +34,7 @@ import gurobipy as gp
 import numpy as np
 from gurobipy import GRB
 
-from src.models import CommunityModel, _env
+from src.models import CommunityModel, _env, add_member
 
 REQUIREMENTS = ("cap", "bb", "bb_ir")
 
@@ -46,7 +46,6 @@ def best_response(member, prices, n_hours: int = 24) -> dict:
     """Solve member i's own LP at posted prices x_t (DKK/kWh). Returns its schedule, cost J_i and payment Pi_i.
 
     Used to check that the members' KKT system of the MILP describes the same optimum as the LP itself."""
-    from src.models import add_member
     m = gp.Model("best_response", env=_env())
     variables, _, own_cost = add_member(m, member, n_hours)
     m.setObjective(np.asarray(prices) @ variables["q"] + own_cost, GRB.MINIMIZE)
@@ -62,8 +61,7 @@ def response_range(member, prices, n_hours: int = 24, tol: float = 1e-7) -> tupl
     The best response of an LP is a set (a face of X_i). lo_t < hi_t marks an indifferent member-hour: the member
     can move energy into or out of hour t at no cost to itself. Solved as 2 x 24 small LPs with the cost fixed at
     its optimum (+ tol)."""
-    from src.models import add_member
-    prices = np.asarray(prices, dtype=float)
+    prices =np.asarray(prices, dtype=float)
     m = gp.Model("response_range", env=_env())
     variables, _, own_cost = add_member(m, member, n_hours)
     cost = prices @ variables["q"] + own_cost
@@ -111,8 +109,7 @@ def tie_readings(com, member_price: dict[str, np.ndarray], p_imp, p_exp, alpha: 
     member_price: {consumer_id: 24 prices}. Returns {"optimistic": {...}, "adverse": {...}} with the energy above the
     cap X (kWh), the hours above the cap, the penalty alpha X, the bill D, the own costs sum_i K_i and the community
     cost J = D + sum_i K_i (DKK)."""
-    from src.models import add_member
-    T = len(com.energy_price)
+    T =len(com.energy_price)
     cap = np.broadcast_to(np.asarray(cap, dtype=float), (T,))
     p_imp, p_exp = np.asarray(p_imp, dtype=float), np.asarray(p_exp, dtype=float)
     hours = np.arange(T) if hours is None else np.asarray(hours)
@@ -172,6 +169,7 @@ class _Complementarity:
 
     @staticmethod
     def _as_list(v) -> list:
+        """One Gurobi variable or an MVar as a flat list of variables."""
         return [v] if isinstance(v, gp.Var) else list(np.atleast_1d(v.tolist()))
 
     def worst_residual(self) -> float:
@@ -317,7 +315,7 @@ class PricingResult:
     member_cost: dict[str, float] = field(default_factory=dict)       # J_i^DP = Pi_i + K_i (DKK)
     payment: dict[str, float] = field(default_factory=dict)           # Pi_i = sum_t x_t q_it (DKK)
     own_cost: dict[str, float] = field(default_factory=dict)          # K_i (DKK)
-    ir_slack: dict[str, float] = field(default_factory=dict)          # s_i (DKK), soft IR only
+    ir_slack: dict[str, float] = field(default_factory=dict)          # sigma_i (DKK), soft IR only
     P_imp: np.ndarray | None = None
     P_exp: np.ndarray | None = None
     P_exc: np.ndarray | None = None
@@ -333,6 +331,7 @@ class PricingResult:
 
     @property
     def feasible(self) -> bool:
+        """True if the solver returned at least one feasible point."""
         return self.objective is not None
 
 
@@ -343,7 +342,8 @@ class PricingModel:
     requirements   "cap", "bb" or "bb_ir" (see the module docstring)
     bb             "eq" (payments collected = DSO bill) or "geq" (payments collected >= DSO bill)
     ir_benchmark   "R", "I" or "RI"; benchmarks: optional {consumer_id: J_i} to override the computed ones
-    ir_soft        allow IR violations s_i >= 0 at ir_penalty DKK per DKK in the objective
+    ir_soft        allow IR violations sigma_i >= 0 at ir_penalty DKK per DKK in the objective
+    objective      "welfare" (community cost, the default) or "violation" (the phase-1 problem: min sum_i sigma_i)
     price_groups   "uniform", "asset", "member" or {consumer_id: group}
     price_bounds   "wide", "lambdaC" or (lo, hi)
     discount, penalty, cap   contract terms (defaults: the contract file), as in CommunityModel
@@ -437,19 +437,19 @@ class PricingModel:
                 m.addConstr(payments == self.dso_bill, name="budget_balance")
             else:
                 m.addConstr(payments >= self.dso_bill, name="budget_balance")
-        self.s = {}
+        self.sigma = {}                                                                  # IR slacks sigma_i (soft IR)
         if requirements == "bb_ir":
             for cid, f in self.follower.items():
                 if ir_soft:
-                    self.s[cid] = m.addVar()
-                    m.addConstr(f["dual_obj"] <= self.benchmark[cid] + self.s[cid], name=f"IR_{cid}")
+                    self.sigma[cid] = m.addVar(name=f"sigma_{cid}")
+                    m.addConstr(f["dual_obj"] <= self.benchmark[cid] + self.sigma[cid], name=f"IR_{cid}")
                 else:
                     m.addConstr(f["dual_obj"] <= self.benchmark[cid], name=f"IR_{cid}")
             if ir_soft:
-                objective = objective + ir_penalty * gp.quicksum(self.s.values())
+                objective = objective + ir_penalty * gp.quicksum(self.sigma.values())
         if self.objective_kind == "violation":
             # phase-1 problem: the smallest total IR violation any prices can reach; its bound > 0 proves infeasibility
-            objective = gp.quicksum(self.s.values())
+            objective = gp.quicksum(self.sigma.values())
         m.setObjective(objective, GRB.MINIMIZE)
 
         self.start_prices = start_prices
@@ -458,6 +458,7 @@ class PricingModel:
 
     # ------------------------------------------------------------------ set-up helpers
     def _groups(self, price_groups) -> dict[str, str]:
+        """{consumer_id: price group} for "uniform", "asset", "member" or a dict given by the user."""
         if isinstance(price_groups, dict):
             return dict(price_groups)
         if price_groups == "uniform":
@@ -470,6 +471,7 @@ class PricingModel:
         raise ValueError("price_groups must be 'uniform', 'asset', 'member' or a dict")
 
     def _bounds(self, price_bounds):
+        """Hourly lower and upper bounds of the posted prices (DKK/kWh), see price_bounds in the module docstring."""
         if isinstance(price_bounds, tuple):
             return (np.broadcast_to(np.asarray(price_bounds[0], float), (self.T,)).copy(),
                     np.broadcast_to(np.asarray(price_bounds[1], float), (self.T,)).copy())
@@ -480,7 +482,8 @@ class PricingModel:
         raise ValueError("price_bounds must be 'wide', 'lambdaC' or (lo, hi)")
 
     def _name(self, price_groups, price_bounds) -> str:
-        parts = {"cap": "cap", "bb": "BB", "bb_ir": "BB,IR"}[self.requirements]
+        """Superscript of the variant, e.g. "BB,IR(R,soft),asset" for DP^{BB,IR} with soft IR and asset prices."""
+        parts ={"cap": "cap", "bb": "BB", "bb_ir": "BB,IR"}[self.requirements]
         if self.requirements != "cap" and self.bb == "geq":
             parts = parts.replace("BB", "BB>=")
         if self.requirements == "bb_ir":
@@ -531,6 +534,7 @@ class PricingModel:
             mine.lb = mine.ub = np.maximum(0.0, value)
 
     def size(self) -> dict[str, int]:
+        """Number of variables, binaries, SOS1 pairs, complementarity pairs and constraints of the MILP."""
         m = self.gurobi
         m.update()
         return {"variables": m.NumVars, "binaries": m.NumBinVars, "SOS1": m.NumSOS,
@@ -563,17 +567,17 @@ class PricingModel:
         for v in m.getVars():
             v.Start = v.X
         m.addConstr(self.welfare <= res.cost["total"] + tol, name="keep_welfare")
-        if self.s:
-            m.addConstr(gp.quicksum(self.s.values()) <= sum(res.ir_slack.values()) + tol, name="keep_violation")
+        if self.sigma:
+            m.addConstr(gp.quicksum(self.sigma.values()) <= sum(res.ir_slack.values()) + tol, name="keep_violation")
         name = res.variant
         if fairness and self.benchmark:
-            z = m.addVar(lb=-GRB.INFINITY, name="smallest_gain")
+            omega = m.addVar(lb=-GRB.INFINITY, name="smallest_gain")                  # omega in the report (Appendix)
             for cid, f in self.follower.items():
-                m.addConstr(z <= self.benchmark[cid] - f["dual_obj"])
-            m.setObjective(z, GRB.MAXIMIZE)
+                m.addConstr(omega <= self.benchmark[cid] - f["dual_obj"])
+            m.setObjective(omega, GRB.MAXIMIZE)
             m.optimize()
             if m.SolCount:
-                m.addConstr(z >= z.X - tol, name="keep_fairness")
+                m.addConstr(omega >= omega.X - tol, name="keep_fairness")
                 for v in m.getVars():
                     v.Start = v.X
             name += ",fair"
@@ -613,7 +617,7 @@ class PricingModel:
             res.own_cost[cid] = own
             res.member_cost[cid] = res.payment[cid] + own                     # J_i^DP
             sd_residual = max(sd_residual, abs(float(f["dual_obj"].getValue()) - res.member_cost[cid]))
-        res.ir_slack = {cid: s.X for cid, s in self.s.items()}
+        res.ir_slack = {cid: s.X for cid, s in self.sigma.items()}
         p = self.com.energy_price
         res.cost = {
             "energy": float(p @ (res.P_imp - res.P_exp)),
